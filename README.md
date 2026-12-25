@@ -1,0 +1,39 @@
+# Duskdial
+
+A desk and night clock and screensaver for Android, where everything on screen is a widget.
+
+![Screensavers](docs/screensavers.png)
+
+## Features
+
+- **Widgets:** clock, date, battery, next alarm, countdown, city time, moon, focus timer and note.
+  Drag to move, pinch to resize, tap to change style and color.
+- **Clock styles:** Bubble, Tall, Flip, Pixel, Thin and Analog.
+- **Layouts:** Classic, Minimal, Desk, Bedside and Travel.
+- **Screensavers:** Plain, Glow, Photos, Rain, Fire, City, Snow, Stars, Waves, Aquarium and Pong.
+- **Night and power:** red night colors by schedule or light sensor, a low-power look while charging
+  or in Battery Saver, and it keeps your phone's brightness unless you say otherwise.
+- **On top:** shows over the lock screen, plus an optional floating clock.
+
+## Install
+
+Download `duskdial.apk` from [Releases](https://github.com/XSamuraiCoder/duskdial/releases/latest)
+and open it. The app checks that page once a day and offers newer versions.
+
+In the clock: swipe sideways to change screensaver, up or down to change colors, tap for the menu,
+press and hold to edit widgets.
+
+## Build
+
+In Termux: `pkg install openjdk-17 aapt2 d8 apksigner`, then `./build.sh`.
+With the Android SDK: set `ANDROID_HOME`, then `./build.sh`. See the top of `build.sh` for options.
+
+GitHub Actions builds every push. To have it publish releases on `v*` tags too, add your signing key
+as the `KEYSTORE_BASE64` and `KEYSTORE_PASS` repository secrets (key alias `duskdial`).
+
+`tools/preview.sh OUTDIR` renders the screens to PNG files on the phone.
+
+## Notes
+
+The bundled font is Fredoka, under the SIL Open Font License (`assets/OFL.txt`).
+See [PRIVACY.md](PRIVACY.md) and [PLAY_STORE.md](PLAY_STORE.md).

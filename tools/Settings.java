@@ -1,0 +1,92 @@
+package com.duskdial.app;
+
+import android.content.Context;
+import android.content.ContextWrapper;
+import android.content.SharedPreferences;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.os.Looper;
+import android.view.ContextThemeWrapper;
+import android.view.View;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.lang.reflect.Proxy;
+import java.util.HashMap;
+import java.util.Map;
+
+/** Lays out the real settings screen off-screen, so crashes and layout bugs show up without installing. */
+final class Settings {
+    static SharedPreferences memory() {
+        return memory(new HashMap<String, Object>());
+    }
+
+    /** Read-only preferences: every getter returns the stored value or the default. */
+    private static SharedPreferences memory(final Map<String, Object> values) {
+        return (SharedPreferences) Proxy.newProxyInstance(
+                Settings.class.getClassLoader(), new Class<?>[] {SharedPreferences.class},
+                (p, m, a) -> {
+                    if (m.getName().equals("contains")) return values.containsKey(a[0]);
+                    return values.containsKey(a[0]) ? values.get(a[0]) : a[1];
+                });
+    }
+
+    static void render(Face face, String dir) throws Exception {
+        Looper.prepareMainLooper();
+        // Normally set up by zygote; views need it on recent Android.
+        try {
+            Class<?> shared = Class.forName("com.android.internal.os.ApplicationSharedMemory");
+            shared.getMethod("setInstance", shared).invoke(null, shared.getMethod("create").invoke(null));
+        } catch (ClassNotFoundException ignored) { }
+        // No window manager for a bare process: stand in one that answers "no" to everything.
+        Class<?> iwm = Class.forName("android.view.IWindowManager");
+        java.lang.reflect.Field service = Class.forName("android.view.WindowManagerGlobal")
+                .getDeclaredField("sWindowManagerService");
+        service.setAccessible(true);
+        service.set(null, Proxy.newProxyInstance(iwm.getClassLoader(), new Class<?>[] {iwm},
+                (p, m, a) -> {
+                    Class<?> type = m.getReturnType();
+                    if (type == boolean.class) return false;
+                    if (type == int.class) return 0;
+                    if (type == float.class) return 1f;
+                    return null;
+                }));
+        Class<?> thread = Class.forName("android.app.ActivityThread");
+        Object main = thread.getMethod("systemMain").invoke(null);
+        Context system = (Context) thread.getMethod("getSystemContext").invoke(main);
+        Context themed = new ContextThemeWrapper(new ContextWrapper(system) {
+            @Override public Object getSystemService(String name) {
+                // Autofill talks to system providers this process may not use.
+                return name.equals("autofill") ? null : super.getSystemService(name);
+            }
+            @Override public File getFilesDir() {
+                return new File("/nonexistent");
+            }
+        }, android.R.style.Theme_Material_NoActionBar);
+
+        final Map<String, Object> values = new HashMap<>();
+        values.put("h24", true); // the phone's setting is not readable from this process
+        SharedPreferences prefs = memory(values);
+
+        SettingsScreen screen = new SettingsScreen(themed, prefs, face, new SettingsScreen.Actions() {
+            @Override public void open() { }
+            @Override public void setScreensaver() { }
+            @Override public void choosePhoto() { }
+            @Override public void editWidgets() { }
+            @Override public boolean floating() { return false; }
+            @Override public void toggleFloating() { }
+            @Override public String version() { return "0.8"; }
+            @Override public boolean updatable() { return true; }
+            @Override public void checkUpdate() { }
+        });
+        int w = 1080, h = 2340;
+        screen.root.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
+        screen.root.layout(0, 0, w, h);
+        Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        screen.root.draw(new Canvas(b));
+        try (FileOutputStream out = new FileOutputStream(dir + "/settings.png")) {
+            b.compress(Bitmap.CompressFormat.PNG, 100, out);
+        }
+    }
+}

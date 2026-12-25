@@ -1,0 +1,80 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install the Android SDK parts
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" >/dev/null || true
+      - name: Get bundletool
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download -R google/bundletool -p 'bundletool-all-*.jar' -O "$RUNNER_TEMP/bundletool.jar"
+      - name: Restore the signing key, if one is configured
+        id: key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            echo "SIGNED=1" >> "$GITHUB_ENV"
+            echo "signed=1" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Build the APK and the Play bundle
+        env:
+          KEYSTORE: ${{ runner.temp }}/release.keystore
+          KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS || 'android' }}
+          BUNDLETOOL: ${{ runner.temp }}/bundletool.jar
+        run: |
+          mkdir -p out
+          ./build.sh
+          cp duskdial.apk out/
+          PLAY=1 BUNDLE=1 ./build.sh
+          cp duskdial.aab out/
+      - uses: actions/upload-artifact@v4
+        with:
+          # Without the signing secret these use a throwaway key: fine for testing only.
+          name: duskdial
+          path: out/
+      - name: Keep the signed APK for the release job
+        if: startsWith(github.ref, 'refs/tags/v') && env.SIGNED == '1'
+        uses: actions/upload-artifact@v4
+        with:
+          name: signed
+          path: out/duskdial.apk
+    outputs:
+      signed: ${{ steps.key.outputs.signed }}
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v') && needs.build.outputs.signed == '1'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: signed
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh release view "$TAG" -R "$REPO" >/dev/null 2>&1 ||
+            gh release create "$TAG" duskdial.apk -R "$REPO" --title "Duskdial $TAG" --generate-notes

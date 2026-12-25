@@ -1,0 +1,643 @@
+package com.duskdial.app;
+
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
+import android.app.AlarmManager;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.SharedPreferences;
+import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.RectF;
+import android.graphics.Typeface;
+import android.media.Ringtone;
+import android.media.RingtoneManager;
+import android.os.BatteryManager;
+import android.os.PowerManager;
+import android.os.SystemClock;
+import android.text.format.DateFormat;
+import android.view.Display;
+import android.view.HapticFeedbackConstants;
+import android.view.MotionEvent;
+import android.view.ScaleGestureDetector;
+import android.view.VelocityTracker;
+import android.view.View;
+import android.view.ViewConfiguration;
+import android.view.Window;
+import android.view.WindowManager;
+import android.view.animation.DecelerateInterpolator;
+
+import java.io.File;
+import java.time.LocalDate;
+import java.util.Calendar;
+import java.util.List;
+
+/**
+ * The running clock. In the activity it slides between screensavers under your
+ * finger, cross-fades themes and reports taps; the screensaver and preview just display.
+ */
+final class ClockView extends View {
+    static final int NORMAL = 0, SAVING = 1, BLANK = 2;
+
+    /** Told when the screen should change: power level, and brightness (negative: the phone's own). */
+    interface Power {
+        void screen(int level, float brightness);
+    }
+
+    /** Brightness and refresh rate for a power level. */
+    static void apply(Window window, Display display, int level, float brightness) {
+        WindowManager.LayoutParams p = window.getAttributes();
+        p.screenBrightness = brightness < 0 ? WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                : brightness;
+        float slowest = 0;
+        if (level != NORMAL && display != null) {
+            for (Display.Mode mode : display.getSupportedModes()) {
+                if (slowest == 0 || mode.getRefreshRate() < slowest) slowest = mode.getRefreshRate();
+            }
+        }
+        p.preferredRefreshRate = slowest; // 0 means no preference
+        window.setAttributes(p);
+    }
+
+    interface Listener {
+        /** Widget editing started, or a widget was picked, moved or deselected. */
+        void onEdit();
+        void onTap();
+        void onChanged();
+    }
+
+    private final SharedPreferences prefs;
+    private final Face face;
+    private final Face.State state = new Face.State();
+    private final boolean interactive;
+    private final LightWatcher light;
+    private final ScaleGestureDetector pinch;
+    private Listener listener;
+    private boolean attached;
+
+    private float downX, downY, dragX;
+    private List<Widget> widgets;
+    private Widget selected;
+    private boolean dragging, pinched;
+    private float grabX, grabY;
+
+    private int axis; // 0 undecided, 1 sideways, 2 vertical
+    private VelocityTracker velocity;
+    private ValueAnimator slide;
+    private int oldTheme = -1;
+    private long fadeStart, infoAt;
+    private int lastStep = -1;
+    private boolean wasRunning;
+    private Power power;
+    private File[] photos;
+    private File shown;
+    private boolean eco, blank;
+    private long savingSince, introStart;
+    private int sentLevel = -1;
+    private float sentBrightness;
+
+    private final BroadcastReceiver plug = new BroadcastReceiver() {
+        @Override public void onReceive(Context c, Intent event) {
+            if (saving(battery()) != eco) restart();
+        }
+    };
+
+    private final Runnable longPress = () -> {
+        if (axis == 0 && velocity != null) {
+            velocity.recycle();
+            velocity = null; // swallow the rest of this touch
+            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+            edit(true);
+        }
+    };
+
+    private final Runnable tick = new Runnable() {
+        @Override public void run() {
+            boolean now = saving(battery());
+            if (now && !eco) savingSince = SystemClock.uptimeMillis();
+            eco = now;
+            int minutes = prefs.getInt("blankMin", 5);
+            blank = eco && minutes > 0 && !state.editing && !Pomodoro.running(prefs)
+                    && SystemClock.uptimeMillis() - savingSince >= minutes * 60_000L;
+            infoAt = 0;
+            watchLight();
+            updateScreen();
+            invalidate();
+            // A black screen never changes: stop waking up until a touch or unplugging.
+            if (!blank) postDelayed(this, nextDraw());
+        }
+    };
+
+    ClockView(Context c, SharedPreferences prefs, Face face, boolean interactive) {
+        super(c);
+        this.prefs = prefs;
+        this.face = face;
+        this.interactive = interactive;
+        widgets = Widget.load(prefs);
+        light = new LightWatcher(c, this::restart);
+        pinch = interactive ? new ScaleGestureDetector(c, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            @Override public boolean onScale(ScaleGestureDetector detector) {
+                if (selected == null) return false;
+                selected.resize(detector.getScaleFactor());
+                invalidate();
+                return true;
+            }
+        }) : null;
+        reloadPhoto();
+    }
+
+    /** Only a clock that owns the screen saves power; the settings preview never does. */
+    void setPower(Power p) {
+        power = p;
+    }
+
+    private Intent battery() {
+        return getContext().registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+    }
+
+    /** Low-power mode: while charging, or whenever Android's own Battery Saver is on. */
+    private boolean saving(Intent battery) {
+        if (power == null) return false;
+        PowerManager manager = getContext().getSystemService(PowerManager.class);
+        if (prefs.getBoolean("followSaver", true) && manager.isPowerSaveMode()) return true;
+        return prefs.getBoolean("eco", true) && plugged(battery);
+    }
+
+    private static boolean plugged(Intent battery) {
+        return battery != null && battery.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0;
+    }
+
+    boolean pluggedIn() {
+        return plugged(battery());
+    }
+
+    private int level() {
+        return blank ? BLANK : eco ? SAVING : NORMAL;
+    }
+
+    /** The sensor only runs on a clock that owns the screen and is set to use it. */
+    private void watchLight() {
+        if (power != null && Prefs.dimMode(prefs) == Prefs.DIM_SENSOR) {
+            light.start(prefs.getInt("darkLux", 10));
+        } else {
+            light.stop();
+        }
+    }
+
+    private boolean dimmed() {
+        int mode = Prefs.dimMode(prefs);
+        // A phone without a light sensor falls back to the schedule.
+        if (mode == Prefs.DIM_SENSOR && light.available()) return light.dark();
+        return mode != Prefs.DIM_OFF && Prefs.isNight(prefs);
+    }
+
+    private void updateScreen() {
+        if (power == null) return;
+        // Unless asked otherwise, leave the phone's own brightness alone (a black screen aside).
+        float brightness = blank ? 0 : prefs.getBoolean("keepBrightness", true) ? -1
+                : eco ? 0.01f : dimmed() ? prefs.getInt("dimPercent", 5) / 100f : -1;
+        if (level() == sentLevel && brightness == sentBrightness) return;
+        sentLevel = level();
+        sentBrightness = brightness;
+        power.screen(sentLevel, brightness);
+    }
+
+    private boolean has(int type) {
+        for (Widget w : widgets) if (w.type == type) return true;
+        return false;
+    }
+
+    /** Once a second normally; once a minute when saving, unless a countdown is visible or due. */
+    private long nextDraw() {
+        long ms = System.currentTimeMillis();
+        if (!eco) return 1000 - ms % 1000;
+        long wait = 60_000 - ms % 60_000;
+        if (Pomodoro.running(prefs)) {
+            if (has(Widget.FOCUS)) return 1000 - ms % 1000;
+            wait = Math.min(wait, Pomodoro.left(prefs) + 50);
+        }
+        return wait;
+    }
+
+    private void restart() {
+        removeCallbacks(tick);
+        if (attached) tick.run();
+    }
+
+    static Face newFace(Context c) {
+        Typeface round = new Typeface.Builder(c.getAssets(), "round.ttf")
+                .setFontVariationSettings("'wght' 700, 'wdth' 100").build();
+        return new Face(round, Typeface.create("sans-serif-medium", Typeface.NORMAL));
+    }
+
+    static int scene(SharedPreferences p) {
+        return p.getInt("scene", Scenes.GLOW) % Scenes.NAMES.length;
+    }
+
+    void setListener(Listener l) {
+        listener = l;
+    }
+
+    /** Re-reads things the settings screen or another clock may have changed. */
+    void reloadWidgets() {
+        widgets = Widget.load(prefs);
+        selected = null;
+        invalidate();
+    }
+
+    boolean editing() {
+        return state.editing;
+    }
+
+    void edit(boolean on) {
+        state.editing = on;
+        selected = null;
+        state.guideX = state.guideY = -1;
+        if (!on) Widget.save(prefs, widgets);
+        restart();
+        if (listener != null) listener.onEdit();
+    }
+
+    Widget selected() {
+        return selected;
+    }
+
+    int widgetCount() {
+        return widgets.size();
+    }
+
+    void add(int type) {
+        if (widgets.size() >= Widget.MAX) return;
+        Widget widget = new Widget(type);
+        if (type == Widget.DATE || type == Widget.CITY || type == Widget.COUNTDOWN) widget.style = Widget.BLOCK;
+        if (type == Widget.BATTERY || type == Widget.MOON) widget.style = Widget.RING;
+        // Step new ones apart so they don't land exactly on top of each other.
+        widget.y = widget.py = 0.5f + (widgets.size() % 4 - 1.5f) * 0.09f;
+        widgets.add(widget);
+        selected = widget;
+        widgetsChanged();
+    }
+
+    void removeSelected() {
+        widgets.remove(selected);
+        selected = null;
+        widgetsChanged();
+    }
+
+    void useLayout(int index) {
+        widgets = Widget.layout(index);
+        selected = null;
+        widgetsChanged();
+        replay();
+    }
+
+    void widgetsChanged() {
+        Widget.save(prefs, widgets);
+        invalidate();
+        if (listener != null) listener.onEdit();
+    }
+
+    void reloadPhoto() {
+        photos = Prefs.photos(getContext());
+        shown = null;
+        state.photo = null;
+        invalidate();
+    }
+
+    /** With several pictures, show the next one each minute. */
+    private void pickPhoto() {
+        if (photos.length == 0) return;
+        File next = photos[(int) (System.currentTimeMillis() / 60_000 % photos.length)];
+        if (next.equals(shown)) return;
+        shown = next;
+        state.photo = BitmapFactory.decodeFile(next.getPath());
+    }
+
+    @Override protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        attached = true;
+        replay();
+        if (power != null) {
+            IntentFilter changes = new IntentFilter(Intent.ACTION_BATTERY_CHANGED);
+            changes.addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED);
+            getContext().registerReceiver(plug, changes);
+        }
+        tick.run();
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        attached = false;
+        if (power != null) getContext().unregisterReceiver(plug);
+        removeCallbacks(tick);
+        light.stop();
+        super.onDetachedFromWindow();
+    }
+
+    /** Plays the entrance animation again. */
+    void replay() {
+        introStart = SystemClock.uptimeMillis();
+        invalidate();
+    }
+
+    private void fill() {
+        Context c = getContext();
+        state.now = Calendar.getInstance();
+        state.scene = scene(prefs);
+        state.theme = prefs.getInt("theme", 0);
+        state.widgets = widgets;
+        state.selected = selected;
+        state.h24 = Prefs.h24(c, prefs);
+        state.seconds = prefs.getBoolean("seconds", false);
+        // "night" is the red palette; dimming can also keep the theme's own colours.
+        state.night = dimmed() && prefs.getInt("dimColor", 0) == 0;
+        if (state.scene == Scenes.PHOTOS) pickPhoto();
+        state.eventName = prefs.getString("eventName", null);
+        state.eventDays = prefs.getLong("eventDay", 0) - LocalDate.now().toEpochDay();
+        state.eco = eco;
+        state.animate = !eco;
+        if (eco) state.seconds = false;
+        state.millis = SystemClock.uptimeMillis();
+        state.motion = !eco && !dimmed() && !state.editing && prefs.getBoolean("motion", true);
+        // Only a view on screen animates; the off-screen preview tool draws the finished frame.
+        state.intro = eco || !attached ? 1 : Math.min(1, (state.millis - introStart) / 800f);
+
+        state.focusLeft = Pomodoro.left(prefs); // first: may advance the step
+        state.focusLength = Pomodoro.length(prefs);
+        state.focusRunning = Pomodoro.running(prefs);
+        state.focusStep = Pomodoro.step(prefs);
+        state.focusDone = prefs.getInt("pomoDone", 0);
+
+        // These ask other processes, so not on every animation frame.
+        if (state.millis - infoAt < 1000) return;
+        infoAt = state.millis;
+        state.battery = -1;
+        Intent battery = battery();
+        if (battery != null) {
+            state.battery = battery.getIntExtra(BatteryManager.EXTRA_LEVEL, 0) * 100
+                    / Math.max(1, battery.getIntExtra(BatteryManager.EXTRA_SCALE, 100));
+            state.charging = plugged(battery);
+        }
+        AlarmManager alarms = c.getSystemService(AlarmManager.class);
+        AlarmManager.AlarmClockInfo next = alarms == null ? null : alarms.getNextAlarmClock();
+        // Only alarms within a day, otherwise the time alone is misleading.
+        state.alarm = next == null || next.getTriggerTime() - System.currentTimeMillis() > 86_400_000L
+                ? null : DateFormat.format(state.h24 ? "HH:mm" : "h:mm a", next.getTriggerTime()).toString();
+    }
+
+    @Override protected void onDraw(Canvas canvas) {
+        int w = getWidth(), h = getHeight();
+        if (w == 0 || h == 0) return;
+        if (blank) {
+            canvas.drawColor(Color.BLACK);
+            return;
+        }
+        fill();
+        announcePhaseEnd();
+
+        if (dragX != 0) { // the screensaver slides; widgets stay where they are
+            int count = Scenes.NAMES.length;
+            int other = (state.scene + (dragX < 0 ? 1 : count - 1)) % count;
+            page(canvas, other, dragX + (dragX < 0 ? w : -w), w, h);
+            page(canvas, state.scene, dragX, w, h);
+            face.widgets(canvas, w, h, state);
+            return;
+        }
+        float fade = oldTheme < 0 || eco || state.editing ? 1 : (System.currentTimeMillis() - fadeStart) / 280f;
+        if (fade < 1) {
+            int theme = state.theme;
+            state.theme = oldTheme;
+            face.draw(canvas, w, h, state);
+            state.theme = theme;
+            canvas.saveLayerAlpha(0, 0, w, h, (int) (255 * Math.max(0, fade)));
+            face.draw(canvas, w, h, state);
+            canvas.restore();
+        } else {
+            oldTheme = -1;
+            face.draw(canvas, w, h, state);
+        }
+
+        boolean rolling = state.animate && state.now.get(Calendar.SECOND) == 0
+                && state.now.get(Calendar.MILLISECOND) < 500;
+        if (fade < 1 || rolling || state.intro < 1) {
+            postInvalidateOnAnimation();
+        } else if (state.motion && !state.night) {
+            long frame = Scenes.frameDelay(state.scene);
+            postInvalidateDelayed(frame > 0 ? frame : 50);
+        }
+    }
+
+    private void page(Canvas canvas, int scene, float offset, int w, int h) {
+        canvas.save();
+        canvas.translate(offset, 0);
+        canvas.clipRect(0, 0, w, h);
+        face.background(canvas, w, h, state, scene);
+        canvas.restore();
+    }
+
+    /** Chime and buzz when a focus or break runs out while the clock is on screen. */
+    private void announcePhaseEnd() {
+        boolean ended = wasRunning && !state.focusRunning && state.focusStep != lastStep;
+        wasRunning = state.focusRunning;
+        lastStep = state.focusStep;
+        if (!ended || !interactive) return;
+        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+        Ringtone tone = RingtoneManager.getRingtone(getContext(),
+                RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION));
+        if (tone != null) tone.play();
+    }
+
+    void changeTheme(int theme) {
+        oldTheme = prefs.getInt("theme", 0);
+        fadeStart = System.currentTimeMillis();
+        prefs.edit().putInt("theme", theme).apply();
+        invalidate();
+    }
+
+    void changeScene(int index) {
+        prefs.edit().putInt("scene", index).apply();
+        restart();
+    }
+
+    private void changed() {
+        performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+        if (listener != null) listener.onChanged();
+    }
+
+    @Override public boolean onTouchEvent(MotionEvent e) {
+        if (!interactive) return super.onTouchEvent(e);
+        int slop = ViewConfiguration.get(getContext()).getScaledTouchSlop();
+        if (state.editing) return editTouch(e, slop);
+        float dx = e.getX() - downX, dy = e.getY() - downY;
+        switch (e.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                if (blank) { // the first touch only brings the clock back
+                    savingSince = SystemClock.uptimeMillis();
+                    restart();
+                    replay();
+                    return true;
+                }
+                if (slide != null) slide.end();
+                downX = e.getX();
+                downY = e.getY();
+                axis = 0;
+                velocity = VelocityTracker.obtain();
+                velocity.addMovement(e);
+                postDelayed(longPress, ViewConfiguration.getLongPressTimeout());
+                return true;
+            case MotionEvent.ACTION_MOVE:
+                if (velocity == null) return true;
+                velocity.addMovement(e);
+                if (axis == 0 && Math.max(Math.abs(dx), Math.abs(dy)) > slop) {
+                    axis = Math.abs(dx) > Math.abs(dy) ? 1 : 2;
+                    removeCallbacks(longPress);
+                }
+                if (axis == 1) {
+                    dragX = dx;
+                    invalidate();
+                }
+                return true;
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
+                removeCallbacks(longPress);
+                if (velocity == null) return true;
+                velocity.computeCurrentVelocity(1000);
+                float vx = velocity.getXVelocity(), vy = velocity.getYVelocity();
+                velocity.recycle();
+                velocity = null;
+                boolean cancelled = e.getActionMasked() == MotionEvent.ACTION_CANCEL;
+                if (axis == 1) {
+                    boolean turn = !cancelled && (Math.abs(dx) > getWidth() * 0.3f
+                            || Math.abs(vx) > 900 && vx * dx > 0);
+                    settle(turn ? Math.signum(dx) * getWidth() : 0);
+                } else if (axis == 2 && !cancelled
+                        && (Math.abs(dy) > getHeight() * 0.12f || Math.abs(vy) > 900)) {
+                    int n = Face.THEMES.length;
+                    changeTheme((prefs.getInt("theme", 0) + (dy < 0 ? 1 : n - 1)) % n);
+                    changed();
+                } else if (axis == 0 && !cancelled) {
+                    tap(e.getX(), e.getY());
+                }
+                return true;
+        }
+        return true;
+    }
+
+    private Widget at(float x, float y) {
+        float pad = Ui.dp(getContext(), 14);
+        for (int i = widgets.size() - 1; i >= 0; i--) { // topmost first
+            RectF b = widgets.get(i).bounds;
+            if (!b.isEmpty() && x > b.left - pad && x < b.right + pad && y > b.top - pad
+                    && y < b.bottom + pad) return widgets.get(i);
+        }
+        return null;
+    }
+
+    /** In edit mode a touch picks up a widget, which snaps into line; two fingers resize it. */
+    private boolean editTouch(MotionEvent e, int slop) {
+        pinch.onTouchEvent(e);
+        float x = e.getX(), y = e.getY();
+        int w = getWidth(), h = getHeight();
+        boolean wide = w > h;
+        switch (e.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN: {
+                downX = x;
+                downY = y;
+                dragging = pinched = false;
+                selected = at(x, y);
+                if (selected != null) {
+                    grabX = (wide ? selected.x : selected.px) * w - x;
+                    grabY = (wide ? selected.y : selected.py) * h - y;
+                }
+                invalidate();
+                if (listener != null) listener.onEdit();
+                return true;
+            }
+            case MotionEvent.ACTION_POINTER_DOWN:
+                pinched = true; // no dragging for the rest of this touch
+                state.guideX = state.guideY = -1;
+                return true;
+            case MotionEvent.ACTION_MOVE: {
+                if (selected == null || pinched) return true;
+                if (!dragging && Math.hypot(x - downX, y - downY) < slop) return true;
+                dragging = true;
+                float nx = snap(x + grabX, w, true), ny = snap(y + grabY, h, false);
+                nx = Math.max(0.03f, Math.min(0.97f, nx / w));
+                ny = Math.max(0.03f, Math.min(0.97f, ny / h));
+                if (wide) {
+                    selected.x = nx;
+                    selected.y = ny;
+                } else {
+                    selected.px = nx;
+                    selected.py = ny;
+                }
+                invalidate();
+                return true;
+            }
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
+                state.guideX = state.guideY = -1;
+                if (dragging || pinched) widgetsChanged();
+                invalidate();
+                return true;
+            default:
+                return true;
+        }
+    }
+
+    private float snap(float position, int size, boolean horizontal) {
+        float reach = Ui.dp(getContext(), 8), best = -1;
+        boolean wide = getWidth() > getHeight();
+        if (Math.abs(position - size / 2f) < reach) best = size / 2f;
+        for (Widget other : widgets) {
+            if (other == selected || best >= 0) continue;
+            float at = size * (horizontal ? (wide ? other.x : other.px) : (wide ? other.y : other.py));
+            if (Math.abs(position - at) < reach) best = at;
+        }
+        if (horizontal) state.guideX = best;
+        else state.guideY = best;
+        return best >= 0 ? best : position;
+    }
+
+    private void tap(float x, float y) {
+        Widget hit = at(x, y);
+        if (hit != null && hit.type == Widget.FOCUS) { // the timer starts and pauses where it is
+            Pomodoro.toggle(prefs);
+            wasRunning = false; // a manual change is not a finished phase
+            performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+            restart();
+        } else if (listener != null) {
+            listener.onTap();
+        }
+    }
+
+    private void settle(final float target) {
+        slide = ValueAnimator.ofFloat(dragX, target);
+        slide.setDuration(240);
+        slide.setInterpolator(new DecelerateInterpolator());
+        slide.addUpdateListener(a -> {
+            dragX = (float) a.getAnimatedValue();
+            invalidate();
+        });
+        slide.addListener(new AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(Animator a) {
+                dragX = 0;
+                if (target != 0) {
+                    int n = Scenes.NAMES.length;
+                    changeScene((scene(prefs) + (target < 0 ? 1 : n - 1)) % n);
+                    changed();
+                }
+                invalidate();
+            }
+        });
+        slide.start();
+    }
+
+    void refresh() {
+        infoAt = 0;
+        if (attached) invalidate();
+    }
+}
