@@ -90,8 +90,15 @@ final class Ui {
             this.scene = scene;
             state.motion = true;
             state.millis = 5000;
+            // A small time on the ones that show a clock.
+            if (!Scenes.clockless(scene)) state.widgets = Widget.layout(1);
             setContentDescription(Scenes.NAMES[scene] + " screensaver");
             setFocusable(true);
+        }
+
+        void setPhoto(android.graphics.Bitmap photo) {
+            state.photo = photo;
+            invalidate();
         }
 
         void setTheme(int theme) {
@@ -113,7 +120,15 @@ final class Ui {
             c.translate(r.left, r.top);
             c.scale(r.width() / 480, r.height() / 270);
             face.background(c, 480, 270, state, scene);
+            face.widgets(c, 480, 270, state);
             c.restore();
+            if (scene == Scenes.PHOTOS && state.photo == null) { // say what the empty tile is for
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(DIM);
+                paint.setTextAlign(Paint.Align.CENTER);
+                paint.setTextSize(dp(getContext(), 24));
+                c.drawText("+", r.centerX(), r.centerY() + dp(getContext(), 8), paint);
+            }
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeWidth(isSelected() ? ring : 1);
             paint.setColor(isSelected() ? ACCENT : 0x33FFFFFF);

@@ -1,10 +1,8 @@
 package com.duskdial.app;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.Intent;
 import android.net.Uri;
-import android.widget.Toast;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -69,20 +67,17 @@ final class Updater {
         if (activity.isFinishing() || activity.isDestroyed()) return;
         if (tag == null || !newer(tag, installed)) {
             if (asked) {
-                Toast.makeText(activity, tag == null ? "Could not check right now"
-                        : "You have the latest version", Toast.LENGTH_SHORT).show();
+                Sheet.tell(activity, "Updates", tag == null ? "Could not check right now."
+                        : "You have the latest version.");
             }
             return;
         }
         // Only ever open a GitHub page.
         if (!link.startsWith("https://github.com/")) return;
-        new AlertDialog.Builder(activity)
-                .setTitle("Update available")
-                .setMessage("Duskdial " + tag + " is out. Download it, then open the file to install.")
-                .setPositiveButton("Download", (dialog, which) -> activity.startActivity(
-                        new Intent(Intent.ACTION_VIEW, Uri.parse(link))))
-                .setNegativeButton("Later", null)
-                .show();
+        Sheet.ask(activity, "Update available",
+                "Duskdial " + tag + " is out. Download it, then open the file to install.",
+                "Download", () -> activity.startActivity(
+                        new Intent(Intent.ACTION_VIEW, Uri.parse(link))));
     }
 
     /** Compares dotted numbers such as "v0.10" and "0.9". */

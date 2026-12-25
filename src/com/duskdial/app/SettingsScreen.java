@@ -1,10 +1,8 @@
 package com.duskdial.app;
 
-import android.app.AlertDialog;
-import android.app.DatePickerDialog;
 import android.content.Context;
 import android.content.SharedPreferences;
-import android.content.res.ColorStateList;
+import android.graphics.Bitmap;
 import android.graphics.Outline;
 import android.graphics.Typeface;
 import android.view.Gravity;
@@ -14,9 +12,9 @@ import android.view.ViewOutlineProvider;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
-import android.widget.Switch;
 import android.widget.TextView;
 
 import java.time.LocalDate;
@@ -44,6 +42,7 @@ final class SettingsScreen {
     private final LinearLayout list;
     private final Actions actions;
     private LinearLayout floating;
+    private ImageView picture;
     private LinearLayout dimColor, dimLevel, darkLux, nightFrom, nightTo;
     private TextView lux;
     private final SharedPreferences prefs;
@@ -86,10 +85,14 @@ final class SettingsScreen {
         add(column, frame, 16);
 
         section("Screensaver");
-        scenes = Ui.scenes(c, face, prefs.getInt("theme", 0), i -> set("scene", i));
+        scenes = Ui.scenes(c, face, prefs.getInt("theme", 0), i -> {
+            set("saver", i);
+            // Photos with nothing to show: go straight to picking some.
+            if (i == Scenes.PHOTOS && Prefs.photos(c).length == 0) actions.choosePhoto();
+        });
         add(column, scenes, 8);
 
-        themeName = section("Theme");
+        themeName = section("Colors");
         themes = Ui.themes(c, i -> {
             set("theme", i);
             syncTheme();
@@ -103,12 +106,15 @@ final class SettingsScreen {
         row("Start from a layout", "Classic, Minimal, Desk, Bedside or Travel",
                 v -> chooseLayout());
 
-        section("On top");
+        section("Power and charging");
         card();
-        toggle("Show over lock screen", "Wake the phone to see the running clock", "overLock", true);
-        floating = value("Floating clock", () -> actions.floating()
-                ? "On \u00B7 drag to move, tap to open, hold to close"
-                : "A small clock over other apps", done -> actions.toggleFloating());
+        toggle("Extreme charging", "Dim time only at minimum brightness, black after a minute",
+                "extreme", false);
+        toggle("Power saver while charging", "Black background, outline digits, no motion", "eco", true);
+        toggle("Follow Battery Saver", "Use the low-power look whenever Android's saver is on",
+                "followSaver", true);
+        choose("Black screen after", "blankMin", 5, new int[] {0, 1, 5, 15, 30},
+                "%d min (0 = never)");
 
         section("Dimming");
         card();
@@ -131,15 +137,20 @@ final class SettingsScreen {
         toggle("Seconds", null, "seconds", false);
         toggle("Motion", "Moving screensavers and shading; uses more battery", "motion", true);
 
-        section("Power");
+        section("Your content");
         card();
-        toggle("Extreme charging", "Dim time only, minimum brightness, screen off after a minute",
-                "extreme", false);
-        toggle("Power saver while charging", "Black background, outline digits, no motion", "eco", true);
-        toggle("Follow Battery Saver", "Use the low-power look whenever Android's saver is on",
-                "followSaver", true);
-        choose("Black screen after", "blankMin", 5, new int[] {0, 1, 5, 15, 30},
-                "%d min (0 = never)");
+        LinearLayout photos = row("Photos", "Pick one or several; they change each minute",
+                v -> actions.choosePhoto());
+        picture = new ImageView(c);
+        picture.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        picture.setOutlineProvider(new ViewOutlineProvider() {
+            @Override public void getOutline(View v, Outline o) {
+                o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), dp(12));
+            }
+        });
+        picture.setClipToOutline(true);
+        photos.addView(picture, new LinearLayout.LayoutParams(dp(72), dp(48)));
+        value("Countdown", this::eventSummary, this::editEvent);
 
         section("Focus timer");
         card();
@@ -147,10 +158,12 @@ final class SettingsScreen {
         choose("Short break", "shortMin", 5, new int[] {1, 3, 5, 10, 15}, "%d min");
         choose("Long break", "longMin", 15, new int[] {10, 15, 20, 30, 45}, "%d min");
 
-        section("Your content");
+        section("On top");
         card();
-        row("Photos", "Pick one or several; they change each minute", v -> actions.choosePhoto());
-        value("Countdown", this::eventSummary, this::editEvent);
+        toggle("Show over lock screen", "Wake the phone to see the running clock", "overLock", true);
+        floating = value("Floating clock", () -> actions.floating()
+                ? "On \u00B7 drag to move, tap to open, hold to close"
+                : "A small clock over other apps", done -> actions.toggleFloating());
 
         section("About");
         card();
@@ -208,6 +221,10 @@ final class SettingsScreen {
         showFloating();
         syncTheme();
         preview.reloadPhoto();
+        Bitmap first = Prefs.thumbnail(c);
+        picture.setImageBitmap(first);
+        picture.setVisibility(first == null ? View.GONE : View.VISIBLE);
+        ((Ui.Thumb) scenes.items.getChildAt(Scenes.PHOTOS)).setPhoto(first);
         preview.reloadWidgets();
     }
 
@@ -286,15 +303,12 @@ final class SettingsScreen {
 
     /** A row choosing between named options, stored as the option's index. */
     private LinearLayout option(String title, String key, int initial, String[] names, Runnable then) {
-        return value(title, () -> names[prefs.contains(key) ? prefs.getInt(key, initial) : initial],
-                done -> new AlertDialog.Builder(c).setTitle(title)
-                        .setSingleChoiceItems(names, prefs.contains(key) ? prefs.getInt(key, initial) : initial,
-                                (dialog, which) -> {
-                                    prefs.edit().putInt(key, which).apply();
-                                    done.run();
-                                    if (then != null) then.run();
-                                    dialog.dismiss();
-                                }).show());
+        return value(title, () -> names[prefs.getInt(key, initial)],
+                done -> Sheet.list(c, title, names, prefs.getInt(key, initial), which -> {
+                    prefs.edit().putInt(key, which).apply();
+                    done.run();
+                    if (then != null) then.run();
+                }));
     }
 
     void showFloating() {
@@ -328,22 +342,19 @@ final class SettingsScreen {
                 names[i] = String.format(format, options[i]);
                 if (options[i] == prefs.getInt(key, fallback)) checked = i;
             }
-            new AlertDialog.Builder(c).setTitle(title)
-                    .setSingleChoiceItems(names, checked, (dialog, which) -> {
-                        prefs.edit().putInt(key, options[which]).apply();
-                        done.run();
-                        dialog.dismiss();
-                    }).show();
+            Sheet.list(c, title, names, checked, which -> {
+                prefs.edit().putInt(key, options[which]).apply();
+                done.run();
+            });
         });
     }
 
     private void chooseLayout() {
-        new AlertDialog.Builder(c).setTitle("Replace widgets with a layout")
-                .setItems(Widget.LAYOUTS, (dialog, which) -> {
-                    Widget.save(prefs, Widget.layout(which));
-                    preview.reloadWidgets();
-                    preview.replay();
-                }).show();
+        Sheet.list(c, "Replace widgets with a layout", Widget.LAYOUTS, -1, which -> {
+            Widget.save(prefs, Widget.layout(which));
+            preview.reloadWidgets();
+            preview.replay();
+        });
     }
 
     private String eventSummary() {
@@ -354,27 +365,25 @@ final class SettingsScreen {
 
     /** Asks for a name, then a date. */
     private void editEvent(Runnable done) {
-        EditText input = new EditText(c);
-        input.setHint("Name, e.g. Holiday");
+        EditText input = Sheet.field(c, "Name, e.g. Holiday", prefs.getString("eventName", ""));
         input.setSingleLine();
-        input.setText(prefs.getString("eventName", ""));
-        new AlertDialog.Builder(c).setTitle("Countdown to").setView(input)
-                .setPositiveButton("Pick date", (dialog, which) -> {
-                    String name = input.getText().toString().trim();
-                    LocalDate start = prefs.contains("eventDay")
-                            ? LocalDate.ofEpochDay(prefs.getLong("eventDay", 0)) : LocalDate.now();
-                    new DatePickerDialog(c, (picker, year, month, day) -> {
-                        prefs.edit().putString("eventName", name.isEmpty() ? "the day" : name)
-                                .putLong("eventDay", LocalDate.of(year, month + 1, day).toEpochDay())
-                                .apply();
-                        done.run();
-                    }, start.getYear(), start.getMonthValue() - 1, start.getDayOfMonth()).show();
-                })
-                .setNeutralButton("Remove", (dialog, which) -> {
-                    prefs.edit().remove("eventName").remove("eventDay").apply();
-                    done.run();
-                })
-                .setNegativeButton("Cancel", null).show();
+        Sheet sheet = new Sheet(c, "Countdown to").add(input).button("Cancel", false, null);
+        if (prefs.contains("eventName")) {
+            sheet.button("Remove", false, () -> {
+                prefs.edit().remove("eventName").remove("eventDay").apply();
+                done.run();
+            });
+        }
+        sheet.button("Pick date", true, () -> {
+            String name = input.getText().toString().trim();
+            LocalDate start = prefs.contains("eventDay")
+                    ? LocalDate.ofEpochDay(prefs.getLong("eventDay", 0)) : LocalDate.now();
+            Sheet.date(c, start, day -> {
+                prefs.edit().putString("eventName", name.isEmpty() ? "the day" : name)
+                        .putLong("eventDay", day.toEpochDay()).apply();
+                done.run();
+            });
+        }).show();
     }
 
     private void toggle(String title, String subtitle, String key, boolean fallback) {
@@ -382,18 +391,15 @@ final class SettingsScreen {
     }
 
     private void toggle(String title, String subtitle, String key, boolean fallback, Runnable then) {
-        Switch s = new Switch(c);
-        s.setChecked(key.equals("h24") ? fallback : prefs.getBoolean(key, fallback));
+        Toggle s = new Toggle(c, key.equals("h24") ? fallback : prefs.getBoolean(key, fallback));
         s.setContentDescription(title);
-        int[][] states = {{android.R.attr.state_checked}, {}};
-        s.setThumbTintList(new ColorStateList(states, new int[] {Ui.ACCENT, 0xFFCFCDD6}));
-        s.setTrackTintList(new ColorStateList(states, new int[] {0x88B9A4FF, 0x55FFFFFF}));
-        s.setOnCheckedChangeListener((b, on) -> {
+        s.onChange = on -> {
             prefs.edit().putBoolean(key, on).apply();
             preview.refresh();
             // Rows that depend on this may not exist yet while the screen is being built.
             if (then != null) then.run();
-        });
+        };
+        s.setOnClickListener(v -> s.toggle());
         row(title, subtitle, v -> s.toggle()).addView(s);
     }
 }

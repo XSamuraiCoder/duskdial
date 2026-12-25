@@ -15,10 +15,13 @@ import android.graphics.Shader;
  * stored state and look the same in the thumbnail, the preview and the real thing.
  */
 final class Scenes {
-    static final String[] NAMES = {"Plain", "Glow", "Photos", "Rain", "Fire", "City", "Snow", "Stars",
-            "Waves", "Aquarium", "Pong"};
-    static final int PLAIN = 0, GLOW = 1, PHOTOS = 2, RAIN = 3, FIRE = 4, CITY = 5, SNOW = 6, STARS = 7,
-            WAVES = 8, AQUARIUM = 9, PONG = 10;
+    static final String[] NAMES = {"Plain", "City", "Rain", "Waves", "Colors", "Photos", "Aquarium"};
+    static final int PLAIN = 0, CITY = 1, RAIN = 2, WAVES = 3, COLORS = 4, PHOTOS = 5, AQUARIUM = 6;
+
+    /** Art that the Android screensaver shows on its own, with no clock over it. */
+    static boolean clockless(int kind) {
+        return kind == COLORS || kind == PHOTOS || kind == AQUARIUM;
+    }
 
     private final Paint paint = new Paint();
     private Canvas canvas;
@@ -26,7 +29,7 @@ final class Scenes {
 
     /** Milliseconds between frames; 0 for scenes that never move. */
     static long frameDelay(int kind) {
-        return kind == PLAIN || kind == PHOTOS ? 0 : kind == GLOW || kind == WAVES ? 40 : 70;
+        return kind == PLAIN ? 0 : kind == CITY || kind == RAIN || kind == AQUARIUM ? 70 : 40;
     }
 
     void draw(Canvas c, int kind, int w, int h, long millis, Face.Theme theme, Bitmap photo) {
@@ -39,16 +42,12 @@ final class Scenes {
         int cols = (int) (w / cell) + 1, rows = (int) (h / cell) + 1;
         float t = (millis % 3_600_000L) / 1000f;
         switch (kind) {
-            case GLOW: glow(w, h, t, theme); break;
-            case PHOTOS: photo(w, h, photo); break;
+            case COLORS: colors(w, h, t, theme); break;
+            case PHOTOS: photo(w, h, t, photo); break;
             case RAIN: rain(cols, rows, t, theme); break;
-            case FIRE: fire(cols, rows, t, theme); break;
             case CITY: city(cols, rows, t, theme); break;
-            case SNOW: snow(cols, rows, t, theme); break;
-            case STARS: stars(cols, rows, t, theme); break;
             case WAVES: waves(w, h, t, theme); break;
             case AQUARIUM: aquarium(cols, rows, t, theme); break;
-            case PONG: pong(cols, rows, t, theme); break;
             default: break;
         }
     }
@@ -71,29 +70,32 @@ final class Scenes {
         return (color & 0x00FFFFFF) | (Math.max(0, Math.min(255, a)) << 24);
     }
 
-    private void glow(int w, int h, float t, Face.Theme theme) {
-        for (int i = 0; i < 3; i++) {
-            double a = t / (5.0 + i * 2) + i * 2.1;
+    private void colors(int w, int h, float t, Face.Theme theme) {
+        for (int i = 0; i < 4; i++) {
+            double a = t / (6.0 + i * 2) + i * 1.6;
             float x = w * (0.5f + 0.42f * (float) Math.sin(a));
             float y = h * (0.5f + 0.42f * (float) Math.cos(a * 0.8 + i));
-            float r = Math.max(w, h) * 0.45f;
-            int color = theme.digits[(i * 2) % 4];
-            paint.setShader(new RadialGradient(x, y, r, alpha(color, 70), alpha(color, 0),
-                    Shader.TileMode.CLAMP));
+            float r = Math.max(w, h) * 0.55f;
+            paint.setShader(new RadialGradient(x, y, r, alpha(theme.digits[i], 150),
+                    alpha(theme.digits[i], 0), Shader.TileMode.CLAMP));
             canvas.drawCircle(x, y, r, paint);
         }
         paint.setShader(null);
     }
 
-    private void photo(int w, int h, Bitmap photo) {
+    /** The picture drifts and zooms slowly, which also spares the screen. */
+    private void photo(int w, int h, float t, Bitmap photo) {
         if (photo == null) return;
-        float scale = Math.max(w / (float) photo.getWidth(), h / (float) photo.getHeight());
+        float zoom = 1.08f + 0.06f * (float) Math.sin(t / 9);
+        float scale = zoom * Math.max(w / (float) photo.getWidth(), h / (float) photo.getHeight());
+        float spareX = photo.getWidth() * scale - w, spareY = photo.getHeight() * scale - h;
         Matrix m = new Matrix();
         m.setScale(scale, scale);
-        m.postTranslate((w - photo.getWidth() * scale) / 2, (h - photo.getHeight() * scale) / 2);
+        m.postTranslate(-spareX * (0.5f + 0.4f * (float) Math.sin(t / 13)),
+                -spareY * (0.5f + 0.4f * (float) Math.cos(t / 17)));
         paint.setFilterBitmap(true);
         canvas.drawBitmap(photo, m, paint);
-        paint.setColor(0x55000000); // keeps widgets readable
+        paint.setColor(0x33000000); // keeps widgets readable
         canvas.drawRect(0, 0, w, h, paint);
     }
 
@@ -105,20 +107,6 @@ final class Scenes {
                 int y = head - i;
                 if (y < 0 || y >= rows) continue;
                 dot(x, y, i == 0 ? alpha(theme.digits[0], 210) : alpha(theme.accent, 150 - 145 * i / length));
-            }
-        }
-    }
-
-    private void fire(int cols, int rows, float t, Face.Theme theme) {
-        int frame = (int) (t * 14);
-        for (int x = 0; x < cols; x++) {
-            float wave = (float) (Math.sin(x * 0.23 + t * 2.1) + Math.sin(x * 0.11 - t * 1.3));
-            int tall = (int) (rows * (0.2f + 0.05f * wave)) + hash(x * 131 + frame) % 7;
-            for (int i = 0; i < tall; i++) {
-                float up = i / (float) tall;
-                if (up > 0.65f && hash(x * 7919 + i * 31 + frame) % 3 == 0) continue;
-                int color = up < 0.3f ? theme.digits[0] : up < 0.6f ? theme.digits[1] : theme.digits[3];
-                dot(x, rows - 1 - i, alpha(color, (int) (200 - 140 * up)));
             }
         }
     }
@@ -139,32 +127,6 @@ final class Scenes {
                 }
             }
             x += wide;
-        }
-    }
-
-    private void snow(int cols, int rows, float t, Face.Theme theme) {
-        for (int i = 0; i < cols * rows / 40; i++) {
-            float speed = 3 + hash(i) % 9;
-            int y = (int) (t * speed + hash(i + 11) % rows) % rows;
-            int x = Math.floorMod(hash(i + 23) % cols + Math.round(2 * (float) Math.sin(t + i)), cols);
-            dot(x, y, alpha(theme.digits[0], 50 + (int) speed * 14));
-        }
-        for (int x = 0; x < cols; x++) {
-            int drift = 3 + (int) (2 * Math.sin(x * 0.13) + Math.sin(x * 0.37));
-            for (int j = 0; j < drift; j++) dot(x, rows - 1 - j, alpha(theme.digits[0], 110));
-        }
-    }
-
-    private void stars(int cols, int rows, float t, Face.Theme theme) {
-        for (int i = 0; i < 260; i++) {
-            float depth = (hash(i) % 1000 / 1000f + t * 0.12f) % 1;
-            double angle = hash(i + 31) % 6283 / 1000.0;
-            float far = depth * depth * Math.max(cols, rows) * 0.75f;
-            int x = (int) (cols / 2f + Math.cos(angle) * far);
-            int y = (int) (rows / 2f + Math.sin(angle) * far);
-            if (x >= 0 && y >= 0 && x < cols && y < rows) {
-                dot(x, y, alpha(theme.digits[i % 4], (int) (30 + 200 * depth)));
-            }
         }
     }
 
@@ -214,31 +176,5 @@ final class Scenes {
             int y = rows - 1 - (int) (t * (4 + hash(i + 7) % 6) + hash(i + 3) % rows) % rows;
             dot(hash(i + 900) % cols, y, alpha(theme.digits[0], 60));
         }
-    }
-
-    /** Position bouncing between 0 and size. */
-    private static float bounce(float distance, float size) {
-        float m = distance % (2 * size);
-        return m < size ? m : 2 * size - m;
-    }
-
-    private void pong(int cols, int rows, float t, Face.Theme theme) {
-        for (int y = 0; y < rows; y += 4) {
-            dot(cols / 2, y, alpha(theme.accent, 70));
-            dot(cols / 2, y + 1, alpha(theme.accent, 70));
-        }
-        float x = 4 + bounce(t * 30, cols - 9), y = bounce(t * 19, rows - 2);
-        int size = 10;
-        for (int side = 0; side < 2; side++) {
-            // Each paddle heads for where the ball will be when it arrives, so it never misses.
-            float near = side == 0 ? (x - 4) / (cols - 9) : 1 - (x - 4) / (cols - 9);
-            int top = (int) Math.max(0, Math.min(rows - size,
-                    y - size / 2f + near * 9 * (float) Math.sin(t * 0.9 + side * 3)));
-            for (int i = 0; i < size; i++) dot(side == 0 ? 2 : cols - 4, top + i, theme.digits[side * 2]);
-        }
-        dot((int) x, (int) y, theme.digits[1]);
-        dot((int) x + 1, (int) y, theme.digits[1]);
-        dot((int) x, (int) y + 1, theme.digits[1]);
-        dot((int) x + 1, (int) y + 1, theme.digits[1]);
     }
 }

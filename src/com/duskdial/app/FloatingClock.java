@@ -17,7 +17,6 @@ import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.WindowManager;
 import android.widget.TextClock;
-import android.widget.Toast;
 
 /**
  * A small clock drawn over other apps. Drag to move, tap to open the full clock, hold to close.
@@ -75,7 +74,6 @@ public class FloatingClock extends Service {
 
         final int slop = ViewConfiguration.get(this).getScaledTouchSlop();
         final Runnable close = () -> {
-            Toast.makeText(this, "Floating clock closed", Toast.LENGTH_SHORT).show();
             stopSelf();
         };
         view.setOnTouchListener(new View.OnTouchListener() {

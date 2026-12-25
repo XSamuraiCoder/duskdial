@@ -37,6 +37,7 @@ public class Preview {
         scenes(face, args[0]);
         layouts(face, args[0]);
         widgets(face, args[0]);
+        dreamPreview(face, args[0]);
         Settings.render(face, args[0]);
     }
 
@@ -79,6 +80,18 @@ public class Preview {
         }
     }
 
+    /** The picture Android shows for the screensaver; copy it to res/drawable-nodpi. */
+    static void dreamPreview(Face face, String dir) throws Exception {
+        Face.State s = sample();
+        s.scene = Scenes.CITY;
+        s.theme = 9; // Sunset
+        s.widgets = Widget.layout(1); // just the clock
+        s.widgets.get(0).style = Widget.BUBBLE;
+        Bitmap b = Bitmap.createBitmap(540, 960, Bitmap.Config.ARGB_8888);
+        face.draw(new Canvas(b), 540, 960, s);
+        save(b, dir + "/dream_preview.png");
+    }
+
     /** Every screensaver behind the default widgets. */
     static void scenes(Face face, String dir) throws Exception {
         int w = 640, h = 288, gap = 8, rows = (Scenes.NAMES.length + 1) / 2;
@@ -89,7 +102,8 @@ public class Preview {
             Face.State s = sample();
             s.scene = i;
             s.theme = new int[] {0, 1, 2, 6, 8, 9}[i % 6];
-            s.widgets = Widget.layout(0);
+            s.art = Scenes.clockless(i);
+            if (!s.art) s.widgets = Widget.layout(0);
             Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
             face.draw(new Canvas(b), w, h, s);
             all.drawBitmap(b, i % 2 * (w + gap), i / 2 * (h + gap), null);

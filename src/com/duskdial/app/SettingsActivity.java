@@ -2,7 +2,6 @@ package com.duskdial.app;
 
 import android.Manifest;
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.pm.PackageManager;
 import android.content.ClipData;
 import android.content.Intent;
@@ -15,7 +14,6 @@ import android.hardware.SensorManager;
 import android.net.Uri;
 import android.os.Bundle;
 import android.provider.Settings;
-import android.widget.Toast;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -44,20 +42,15 @@ public class SettingsActivity extends Activity
     private boolean askForOverlay() {
         if (Settings.canDrawOverlays(this) || Prefs.get(this).getBoolean("askedOverlay", false)) return false;
         Prefs.get(this).edit().putBoolean("askedOverlay", true).apply();
-        new AlertDialog.Builder(this)
-                .setTitle("Show on top of other apps?")
-                .setMessage("This lets Duskdial float a small clock over other apps. "
-                        + "You can turn the floating clock off at any time.")
-                .setPositiveButton("Allow", (dialog, which) -> requestOverlay())
-                .setNegativeButton("Not now", null)
-                .show();
+        Sheet.ask(this, "Show on top of other apps?",
+                "This lets Duskdial float a small clock over other apps. On the next screen, "
+                        + "allow Duskdial, then come back. You can turn the clock off at any time.",
+                "Allow", this::requestOverlay);
         return true;
     }
 
     private void requestOverlay() {
         waitingForPermission = true;
-        Toast.makeText(this, "Allow Duskdial to display over other apps, then come back",
-                Toast.LENGTH_LONG).show();
         startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                 Uri.parse("package:" + getPackageName())));
     }
@@ -119,7 +112,8 @@ public class SettingsActivity extends Activity
         } else if (Settings.canDrawOverlays(this)) {
             startForegroundService(service);
         } else {
-            requestOverlay();
+            Sheet.ask(this, "Permission needed", "Allow Duskdial to display over other apps, "
+                    + "then come back.", "Open settings", this::requestOverlay);
             return;
         }
         // The service starts and stops a moment later.
@@ -131,12 +125,14 @@ public class SettingsActivity extends Activity
     }
 
     @Override public void setScreensaver() {
-        Toast.makeText(this, "Turn on Screen saver and pick Duskdial", Toast.LENGTH_LONG).show();
-        try {
-            startActivity(new Intent(Settings.ACTION_DREAM_SETTINGS));
-        } catch (Exception e) {
-            startActivity(new Intent(Settings.ACTION_DISPLAY_SETTINGS));
-        }
+        Sheet.ask(this, "Set as screensaver", "On the next screen, turn on Screen saver and pick "
+                + "Duskdial.", "Open settings", () -> {
+            try {
+                startActivity(new Intent(Settings.ACTION_DREAM_SETTINGS));
+            } catch (Exception e) {
+                startActivity(new Intent(Settings.ACTION_DISPLAY_SETTINGS));
+            }
+        });
     }
 
     @Override public void choosePhoto() {
@@ -163,7 +159,7 @@ public class SettingsActivity extends Activity
                 save(uri, temp);
                 saved.add(temp);
             } catch (IOException e) {
-                Toast.makeText(this, "Could not load one of those pictures", Toast.LENGTH_LONG).show();
+                Sheet.tell(this, "Photos", "Could not load one of those pictures.");
             }
         }
         if (saved.isEmpty()) return;
@@ -171,7 +167,7 @@ public class SettingsActivity extends Activity
         for (int i = 0; i < saved.size(); i++) {
             saved.get(i).renameTo(new File(getFilesDir(), String.format(Locale.ROOT, "photo%02d.jpg", i)));
         }
-        Prefs.get(this).edit().putInt("scene", Scenes.PHOTOS).apply();
+        Prefs.get(this).edit().putInt("saver", Scenes.PHOTOS).apply();
         screen.sync();
     }
 

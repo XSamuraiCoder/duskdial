@@ -96,7 +96,7 @@ final class ClockView extends View {
     private Power power;
     private File[] photos;
     private File shown;
-    private boolean eco, blank, extreme;
+    private boolean eco, blank, extreme, clockOnly;
     private long savingSince, introStart;
     private int sentLevel = -1;
     private float sentBrightness;
@@ -123,7 +123,7 @@ final class ClockView extends View {
             if (now && !eco) savingSince = SystemClock.uptimeMillis();
             eco = now;
             extreme = extremeCharging(battery());
-            int minutes = extreme ? 1 : prefs.getInt("blankMin", 5);
+            int minutes = blankMinutes();
             blank = eco && minutes > 0 && !state.editing && !Pomodoro.running(prefs)
                     && SystemClock.uptimeMillis() - savingSince >= minutes * 60_000L;
             infoAt = 0;
@@ -156,6 +156,11 @@ final class ClockView extends View {
     /** Only a clock that owns the screen saves power; the settings preview never does. */
     void setPower(Power p) {
         power = p;
+    }
+
+    /** The screensaver shows only the clock, or only the art for a clockless one. */
+    void showClockOnly() {
+        clockOnly = true;
     }
 
     private Intent battery() {
@@ -230,10 +235,26 @@ final class ClockView extends View {
         if (!eco) return 1000 - ms % 1000;
         long wait = 60_000 - ms % 60_000;
         if (Pomodoro.running(prefs)) {
-            if (has(Widget.FOCUS)) return 1000 - ms % 1000;
+            if (!extreme && !clockOnly && has(Widget.FOCUS)) return 1000 - ms % 1000;
             wait = Math.min(wait, Pomodoro.left(prefs) + 50);
         }
+        // Wake when the screen is due to go black, not at the minute after.
+        long untilBlank = savingSince + blankMinutes() * 60_000L - SystemClock.uptimeMillis();
+        if (blankMinutes() > 0 && untilBlank > 0) wait = Math.min(wait, untilBlank + 50);
         return wait;
+    }
+
+    private int blankMinutes() {
+        return extreme ? 1 : prefs.getInt("blankMin", 5);
+    }
+
+    /** Waking a screen that was switched off must show the clock, not the black it went out on. */
+    @Override protected void onWindowVisibilityChanged(int visibility) {
+        super.onWindowVisibilityChanged(visibility);
+        if (visibility == VISIBLE && blank) {
+            savingSince = SystemClock.uptimeMillis();
+            restart();
+        }
     }
 
     private void restart() {
@@ -248,7 +269,12 @@ final class ClockView extends View {
     }
 
     static int scene(SharedPreferences p) {
-        return p.getInt("scene", Scenes.GLOW) % Scenes.NAMES.length;
+        if (p.contains("saver")) return p.getInt("saver", Scenes.CITY) % Scenes.NAMES.length;
+        // Up to 0.10 there were eleven; keep the choice where that screensaver still exists.
+        int[] now = {Scenes.PLAIN, Scenes.COLORS, Scenes.PHOTOS, Scenes.RAIN, Scenes.CITY, Scenes.CITY,
+                Scenes.PLAIN, Scenes.PLAIN, Scenes.WAVES, Scenes.AQUARIUM, Scenes.PLAIN};
+        int old = p.getInt("scene", Scenes.CITY);
+        return old >= 0 && old < now.length ? now[old] : Scenes.CITY;
     }
 
     void setListener(Listener l) {
@@ -298,6 +324,12 @@ final class ClockView extends View {
     void removeSelected() {
         widgets.remove(selected);
         selected = null;
+        widgetsChanged();
+    }
+
+    /** Draws the selected widget over the others. */
+    void raiseSelected() {
+        if (widgets.remove(selected)) widgets.add(selected);
         widgetsChanged();
     }
 
@@ -361,16 +393,20 @@ final class ClockView extends View {
         state.now = Calendar.getInstance();
         state.scene = scene(prefs);
         state.theme = prefs.getInt("theme", 0);
+        // "night" is the red palette; dimming can also keep the theme's own colours.
+        state.night = dimmed() && prefs.getInt("dimColor", 0) == 0;
         state.widgets = widgets;
-        if (extreme && !state.editing && has(Widget.CLOCK)) { // just the time
+        if ((clockOnly || extreme) && !state.editing && has(Widget.CLOCK)) { // just the time
             state.widgets = new ArrayList<>();
             for (Widget w : widgets) if (w.type == Widget.CLOCK) state.widgets.add(w);
         }
+        // At night and in extreme charging every screensaver is the plain dim clock.
+        state.art = clockOnly && !extreme && !state.night && Scenes.clockless(state.scene)
+                && (state.scene != Scenes.PHOTOS || photos.length > 0);
+        if (state.art) state.widgets = new ArrayList<>();
         state.selected = selected;
         state.h24 = Prefs.h24(c, prefs);
         state.seconds = prefs.getBoolean("seconds", false);
-        // "night" is the red palette; dimming can also keep the theme's own colours.
-        state.night = dimmed() && prefs.getInt("dimColor", 0) == 0;
         if (state.scene == Scenes.PHOTOS) pickPhoto();
         state.eventName = prefs.getString("eventName", null);
         state.eventDays = prefs.getLong("eventDay", 0) - LocalDate.now().toEpochDay();
@@ -475,7 +511,7 @@ final class ClockView extends View {
     }
 
     void changeScene(int index) {
-        prefs.edit().putInt("scene", index).apply();
+        prefs.edit().putInt("saver", index).apply();
         restart();
     }
 

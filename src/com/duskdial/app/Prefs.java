@@ -2,6 +2,8 @@ package com.duskdial.app;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.text.format.DateFormat;
 
 import java.io.File;
@@ -24,6 +26,15 @@ final class Prefs {
         if (files == null) return new File[0];
         Arrays.sort(files);
         return files;
+    }
+
+    /** A small copy of the first chosen picture for thumbnails, or null. */
+    static Bitmap thumbnail(Context c) {
+        File[] files = photos(c);
+        if (files.length == 0) return null;
+        BitmapFactory.Options small = new BitmapFactory.Options();
+        small.inSampleSize = 4;
+        return BitmapFactory.decodeFile(files[0].getPath(), small);
     }
 
     static final int DIM_OFF = 0, DIM_SCHEDULE = 1, DIM_SENSOR = 2;

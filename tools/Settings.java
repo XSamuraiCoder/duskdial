@@ -31,6 +31,18 @@ final class Settings {
                 });
     }
 
+    private static void panel(Sheet sheet, String path) throws Exception {
+        View v = sheet.panel;
+        v.measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        v.layout(0, 0, 1080, v.getMeasuredHeight());
+        Bitmap b = Bitmap.createBitmap(1080, v.getMeasuredHeight(), Bitmap.Config.ARGB_8888);
+        v.draw(new Canvas(b));
+        try (FileOutputStream out = new FileOutputStream(path)) {
+            b.compress(Bitmap.CompressFormat.PNG, 100, out);
+        }
+    }
+
     static void render(Face face, String dir) throws Exception {
         Looper.prepareMainLooper();
         // Normally set up by zygote; views need it on recent Android.
@@ -79,12 +91,16 @@ final class Settings {
             @Override public boolean updatable() { return true; }
             @Override public void checkUpdate() { }
         });
-        int w = 1080, h = 2340;
+        int w = 1080, h = 5600;
         screen.root.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
         screen.root.layout(0, 0, w, h);
         Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
         screen.root.draw(new Canvas(b));
+        String[] names = {"Never", "On a schedule", "When the room is dark"};
+        panel(Sheet.listSheet(themed, "Dim the clock", names, 1, i -> { }), dir + "/sheet-list.png");
+        panel(Sheet.dateSheet(themed, java.time.LocalDate.of(2026, 12, 31), d -> { }),
+                dir + "/sheet-date.png");
         try (FileOutputStream out = new FileOutputStream(dir + "/settings.png")) {
             b.compress(Bitmap.CompressFormat.PNG, 100, out);
         }

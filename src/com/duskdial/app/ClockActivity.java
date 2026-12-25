@@ -1,14 +1,12 @@
 package com.duskdial.app;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.SharedPreferences;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
-import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -167,6 +165,7 @@ public class ClockActivity extends Activity implements ClockView.Listener {
                 widget.resize(1.15f);
                 clock.widgetsChanged();
             }), cell(gap));
+            size.addView(chip("To front", v -> clock.raiseSelected()), cell(gap));
             size.addView(chip("Remove", v -> clock.removeSelected()), cell(gap));
             tools.addView(size, new LinearLayout.LayoutParams(-1, -2));
         } else {
@@ -208,32 +207,31 @@ public class ClockActivity extends Activity implements ClockView.Listener {
     }
 
     private void addWidget() {
-        new AlertDialog.Builder(this).setTitle("Add widget")
-                .setItems(Widget.TYPES, (dialog, which) -> clock.add(which)).show();
+        Sheet.list(this, "Add widget", Widget.TYPES, -1, clock::add);
     }
 
     private void editNote(Widget widget) {
-        EditText input = new EditText(this);
-        input.setSingleLine();
-        input.setText(widget.text);
-        new AlertDialog.Builder(this).setTitle("Note").setView(input)
-                .setPositiveButton("Save", (dialog, which) -> {
-                    widget.text = input.getText().toString();
-                    clock.widgetsChanged();
-                })
-                .setNegativeButton("Cancel", null).show();
+        Sheet.input(this, "Note", "Write something", widget.text, text -> {
+            widget.text = text;
+            clock.widgetsChanged();
+        });
     }
 
     private void chooseCity(Widget widget) {
-        new AlertDialog.Builder(this).setTitle("City").setItems(Widget.ZONES, (dialog, which) -> {
+        String[] names = new String[Widget.ZONES.length];
+        int checked = -1;
+        for (int i = 0; i < names.length; i++) {
+            names[i] = Widget.ZONES[i].substring(Widget.ZONES[i].indexOf('/') + 1).replace('_', ' ');
+            if (Widget.ZONES[i].equals(widget.text)) checked = i;
+        }
+        Sheet.list(this, "City", names, checked, which -> {
             widget.text = Widget.ZONES[which];
             clock.widgetsChanged();
-        }).show();
+        });
     }
 
     private void chooseLayout() {
-        new AlertDialog.Builder(this).setTitle("Replace widgets with a layout")
-                .setItems(Widget.LAYOUTS, (dialog, which) -> clock.useLayout(which)).show();
+        Sheet.list(this, "Replace widgets with a layout", Widget.LAYOUTS, -1, clock::useLayout);
     }
 
     private void dropHint() {
@@ -246,6 +244,7 @@ public class ClockActivity extends Activity implements ClockView.Listener {
     private void sync() {
         int theme = prefs.getInt("theme", 0) % Face.THEMES.length;
         scenes.select(ClockView.scene(prefs));
+        ((Ui.Thumb) scenes.items.getChildAt(Scenes.PHOTOS)).setPhoto(Prefs.thumbnail(this));
         themes.select(theme);
         for (int i = 0; i < scenes.items.getChildCount(); i++) {
             ((Ui.Thumb) scenes.items.getChildAt(i)).setTheme(theme);

@@ -8,6 +8,7 @@ public class ClockDream extends DreamService {
         setInteractive(false);
         setFullscreen(true);
         ClockView clock = new ClockView(this, Prefs.get(this), ClockView.newFace(this), false);
+        clock.showClockOnly();
         clock.setPower((level, brightness) -> {
             setScreenBright(brightness < 0);
             ClockView.apply(getWindow(), getWindowManager().getDefaultDisplay(), level, brightness);

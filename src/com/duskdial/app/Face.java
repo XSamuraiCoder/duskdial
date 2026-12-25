@@ -49,6 +49,7 @@ final class Face {
         int scene, theme, battery = -1;
         boolean h24 = true, seconds, charging;
         boolean night;              // red palette
+        boolean art;                // a screensaver shown on its own, without widgets
         boolean eco;                // black background and outline digits, to save power
         boolean motion;             // moving scenes, shading and a breathing colon
         boolean animate;            // roll digits when the minute changes
@@ -99,7 +100,7 @@ final class Face {
     /** The screensaver behind the widgets. */
     void background(Canvas c, int width, int height, State s, int scene) {
         theme = themeFor(s);
-        if (s.eco) {
+        if (s.eco && !s.art) {
             c.drawColor(Color.BLACK);
             return;
         }
