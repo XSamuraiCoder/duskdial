@@ -13,6 +13,7 @@ A desk and night clock and screensaver for Android, where everything on screen i
 - **Screensavers:** Plain, Glow, Photos, Rain, Fire, City, Snow, Stars, Waves, Aquarium and Pong.
 - **Night and power:** red night colors by schedule or light sensor, a low-power look while charging
   or in Battery Saver, and it keeps your phone's brightness unless you say otherwise.
+- **Extreme charging:** optional; only a dim clock, then the screen off, while plugged in.
 - **On top:** shows over the lock screen, plus an optional floating clock.
 
 ## Install

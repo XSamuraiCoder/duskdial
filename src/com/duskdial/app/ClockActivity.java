@@ -38,8 +38,8 @@ public class ClockActivity extends Activity implements ClockView.Listener {
         clock.setPower((level, brightness) -> {
             ClockView.apply(getWindow(), getWindowManager().getDefaultDisplay(), level, brightness);
             if (level == ClockView.BLANK && sheet != null) show(false);
-            // On battery there is no reason to hold a black screen on: let the phone turn it off.
-            if (level == ClockView.BLANK && !clock.pluggedIn()) {
+            // On battery, or in extreme charging, let the phone turn a black screen right off.
+            if (level == ClockView.BLANK && (!clock.pluggedIn() || clock.extreme())) {
                 getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             } else {
                 getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);

@@ -133,6 +133,8 @@ final class SettingsScreen {
 
         section("Power");
         card();
+        toggle("Extreme charging", "Dim time only, minimum brightness, screen off after a minute",
+                "extreme", false);
         toggle("Power saver while charging", "Black background, outline digits, no motion", "eco", true);
         toggle("Follow Battery Saver", "Use the low-power look whenever Android's saver is on",
                 "followSaver", true);

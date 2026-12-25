@@ -33,6 +33,7 @@ import android.view.animation.DecelerateInterpolator;
 
 import java.io.File;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.List;
 
@@ -95,14 +96,15 @@ final class ClockView extends View {
     private Power power;
     private File[] photos;
     private File shown;
-    private boolean eco, blank;
+    private boolean eco, blank, extreme;
     private long savingSince, introStart;
     private int sentLevel = -1;
     private float sentBrightness;
 
     private final BroadcastReceiver plug = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent event) {
-            if (saving(battery()) != eco) restart();
+            Intent now = battery();
+            if (saving(now) != eco || extremeCharging(now) != extreme) restart();
         }
     };
 
@@ -120,7 +122,8 @@ final class ClockView extends View {
             boolean now = saving(battery());
             if (now && !eco) savingSince = SystemClock.uptimeMillis();
             eco = now;
-            int minutes = prefs.getInt("blankMin", 5);
+            extreme = extremeCharging(battery());
+            int minutes = extreme ? 1 : prefs.getInt("blankMin", 5);
             blank = eco && minutes > 0 && !state.editing && !Pomodoro.running(prefs)
                     && SystemClock.uptimeMillis() - savingSince >= minutes * 60_000L;
             infoAt = 0;
@@ -162,9 +165,19 @@ final class ClockView extends View {
     /** Low-power mode: while charging, or whenever Android's own Battery Saver is on. */
     private boolean saving(Intent battery) {
         if (power == null) return false;
+        if (extremeCharging(battery)) return true;
         PowerManager manager = getContext().getSystemService(PowerManager.class);
         if (prefs.getBoolean("followSaver", true) && manager.isPowerSaveMode()) return true;
         return prefs.getBoolean("eco", true) && plugged(battery);
+    }
+
+    /** The least this app can use while charging: dim clock only, then the screen off. */
+    private boolean extremeCharging(Intent battery) {
+        return power != null && prefs.getBoolean("extreme", false) && plugged(battery);
+    }
+
+    boolean extreme() {
+        return extreme;
     }
 
     private static boolean plugged(Intent battery) {
@@ -181,7 +194,7 @@ final class ClockView extends View {
 
     /** The sensor only runs on a clock that owns the screen and is set to use it. */
     private void watchLight() {
-        if (power != null && Prefs.dimMode(prefs) == Prefs.DIM_SENSOR) {
+        if (power != null && !extreme && Prefs.dimMode(prefs) == Prefs.DIM_SENSOR) {
             light.start(prefs.getInt("darkLux", 10));
         } else {
             light.stop();
@@ -198,7 +211,7 @@ final class ClockView extends View {
     private void updateScreen() {
         if (power == null) return;
         // Unless asked otherwise, leave the phone's own brightness alone (a black screen aside).
-        float brightness = blank ? 0 : prefs.getBoolean("keepBrightness", true) ? -1
+        float brightness = blank ? 0 : extreme ? 0.01f : prefs.getBoolean("keepBrightness", true) ? -1
                 : eco ? 0.01f : dimmed() ? prefs.getInt("dimPercent", 5) / 100f : -1;
         if (level() == sentLevel && brightness == sentBrightness) return;
         sentLevel = level();
@@ -349,6 +362,10 @@ final class ClockView extends View {
         state.scene = scene(prefs);
         state.theme = prefs.getInt("theme", 0);
         state.widgets = widgets;
+        if (extreme && !state.editing && has(Widget.CLOCK)) { // just the time
+            state.widgets = new ArrayList<>();
+            for (Widget w : widgets) if (w.type == Widget.CLOCK) state.widgets.add(w);
+        }
         state.selected = selected;
         state.h24 = Prefs.h24(c, prefs);
         state.seconds = prefs.getBoolean("seconds", false);
