@@ -116,6 +116,8 @@ public class ClockActivity extends Activity implements ClockView.Listener {
 
     @Override protected void onResume() {
         super.onResume();
+        // Another window may have rearranged things; don't later save an old layout over it.
+        if (!clock.editing()) clock.reloadWidgets();
         // Coming back after the screen locked: put the menu and editor away.
         if (clock.locked()) {
             if (clock.editing()) clock.edit(false);

@@ -34,6 +34,8 @@ final class Updater {
     private static Activity screen;   // where to show results, while it is visible
     private static Release waiting;   // chosen, but we first needed permission to install
     private static boolean busy;
+    private static boolean wanted;     // the user asked, so say what was found either way
+    private static Sheet offered;
     private static File ready;          // downloaded and checked while no screen was showing
 
     /** Call from onResume: finishes anything left over from before. */
@@ -62,6 +64,8 @@ final class Updater {
 
     static void check(final Activity activity, final boolean asked) {
         screen = activity;
+        // Asking during the automatic check: that check answers.
+        wanted |= asked;
         if (busy) return;
         busy = true;
         new Thread(() -> {
@@ -87,10 +91,12 @@ final class Updater {
             final boolean ok = reached;
             activity.runOnUiThread(() -> {
                 busy = false;
+                boolean answer = wanted;
+                wanted = false;
                 if (screen != activity || activity.isFinishing()) return;
                 if (release != null && Release.newer(release.version, installed(activity))) {
                     offer(activity, release);
-                } else if (asked) {
+                } else if (answer) {
                     Sheet.tell(activity, "Updates", ok ? "You have the latest version."
                             : "Could not reach GitHub. Check your connection and try again.");
                 }
@@ -115,11 +121,13 @@ final class Updater {
     }
 
     private static void offer(Activity activity, Release release) {
+        if (offered != null && offered.showingOn(activity)) return;
         String notes = release.notes.replace("**", "");
         if (notes.length() > 600) notes = notes.substring(0, 600) + "\u2026";
-        new Sheet(activity, "Version " + release.version + " is ready")
-                .message("You have " + installed(activity) + "."
-                        + (notes.isEmpty() ? "" : "\n\n" + notes))
+        TextView about = Ui.text(activity, "You have " + installed(activity) + "."
+                + (notes.isEmpty() ? "" : "\n\n" + notes), 15, Ui.DIM);
+        offered = new Sheet(activity, "Version " + release.version + " is ready");
+        offered.add(about) // scrolls, so the buttons stay reachable in landscape
                 .button("Later", false, null)
                 .button("Update", true, () -> {
                     if (activity.getPackageManager().canRequestPackageInstalls()) {
@@ -171,8 +179,8 @@ final class Updater {
                     } else if (!trusted(activity, file)) {
                         problem = "This file is not a newer Duskdial signed with the same key, "
                                 + "so it was not installed.";
-                    } else if (screen == activity) {
-                        install(activity, file);
+                    } else if (screen != null) { // maybe a new screen, after rotating
+                        install(activity.getApplicationContext(), file);
                     } else {
                         ready = file; // Android only shows its prompt over a visible app
                     }

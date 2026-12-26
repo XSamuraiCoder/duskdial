@@ -476,7 +476,8 @@ final class Face {
                 break;
             case Widget.COUNTDOWN:
                 value = s.eventName == null ? "\u2013" : String.valueOf(Math.abs(s.eventDays));
-                caption = s.eventName == null ? "countdown" : s.eventName;
+                caption = s.eventName == null ? "countdown"
+                        : s.eventDays < 0 ? "since " + s.eventName : s.eventName;
                 done = s.eventName == null ? 0 : 1 - Math.min(1, Math.abs(s.eventDays) / 30f);
                 break;
             case Widget.CITY:

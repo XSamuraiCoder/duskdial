@@ -96,6 +96,10 @@ final class Sheet {
         return this;
     }
 
+    boolean showingOn(Context context) {
+        return c == context && dialog != null && dialog.isShowing();
+    }
+
     void close() {
         if (dialog != null) dialog.dismiss();
     }
