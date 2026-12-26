@@ -12,6 +12,7 @@ import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
+import android.graphics.Paint;
 import android.graphics.Color;
 import android.graphics.RectF;
 import android.graphics.Typeface;
@@ -87,6 +88,10 @@ final class ClockView extends View {
     private float downX, downY, dragX;
     private List<Widget> widgets;
     private Widget selected;
+    /** While editing, the view zooms so that the selected widget sits clear of the sidebar. */
+    private float camX, camY, camScale = 1;
+    private int insetRight, insetBottom; // what the sidebar covers
+    private boolean holding; // a finger is down: keep the camera still under it
     /** Earlier arrangements from this editing session, newest first; "" is the untouched default. */
     private final ArrayDeque<String> history = new ArrayDeque<>();
     private boolean dragging, pinched;
@@ -179,7 +184,7 @@ final class ClockView extends View {
         if (power == null) return false;
         if (extremeCharging(battery)) return true;
         PowerManager manager = getContext().getSystemService(PowerManager.class);
-        if (prefs.getBoolean("followSaver", true) && manager.isPowerSaveMode()) return true;
+        if (manager.isPowerSaveMode()) return true;
         return prefs.getBoolean("eco", true) && plugged(battery);
     }
 
@@ -311,6 +316,7 @@ final class ClockView extends View {
         if (on && locked()) return;
         state.editing = on;
         selected = null;
+        holding = false;
         history.clear();
         state.guideX = state.guideY = -1;
         if (!on) Widget.save(prefs, widgets);
@@ -353,6 +359,58 @@ final class ClockView extends View {
         selected = null;
         widgetsChanged();
         replay();
+    }
+
+    void setInsets(int right, int bottom) {
+        insetRight = right;
+        insetBottom = bottom;
+        invalidate();
+    }
+
+    void hold(boolean held) {
+        holding = held;
+        invalidate();
+    }
+
+    void select(Widget widget) {
+        selected = widget;
+        invalidate();
+        if (listener != null) listener.onEdit();
+    }
+
+    List<Widget> widgets() {
+        return widgets;
+    }
+
+    /** Eases the camera towards where it should be. True while still on the way. */
+    private boolean moveCamera(int w, int h) {
+        float scale = 1, x = 0, y = 0;
+        if (state.editing) {
+            float wide = w - insetRight, tall = h - insetBottom;
+            float all = Math.min(wide / w, tall / h) * 0.96f;
+            RectF b = selected == null ? null : selected.bounds;
+            if (b == null || b.isEmpty()) {
+                scale = all;
+                x = (wide - w * scale) / 2;
+                y = (tall - h * scale) / 2;
+            } else {
+                scale = Math.max(all, Math.min(1.8f,
+                        Math.min(wide * 0.7f / b.width(), tall * 0.6f / b.height())));
+                x = wide / 2 - b.centerX() * scale;
+                y = tall / 2 - b.centerY() * scale;
+            }
+        }
+        if (holding) return false;
+        if (Math.abs(scale - camScale) < 0.003f && Math.abs(x - camX) < 0.7f && Math.abs(y - camY) < 0.7f) {
+            camScale = scale;
+            camX = x;
+            camY = y;
+            return false;
+        }
+        camScale += (scale - camScale) * 0.25f;
+        camX += (x - camX) * 0.25f;
+        camY += (y - camY) * 0.25f;
+        return true;
     }
 
     boolean canUndo() {
@@ -450,6 +508,7 @@ final class ClockView extends View {
         state.eventName = prefs.getString("eventName", null);
         state.eventDays = prefs.getLong("eventDay", 0) - LocalDate.now().toEpochDay();
         state.eco = eco;
+        state.extreme = extreme;
         state.animate = !eco;
         if (eco) state.seconds = false;
         state.millis = SystemClock.uptimeMillis();
@@ -533,7 +592,24 @@ final class ClockView extends View {
             canvas.restore();
         } else {
             oldTheme = -1;
-            face.draw(canvas, w, h, state);
+            if (state.editing || camScale != 1 || camX != 0 || camY != 0) {
+                canvas.drawColor(Color.BLACK);
+                canvas.save();
+                canvas.translate(camX, camY);
+                canvas.scale(camScale, camScale);
+                canvas.save();
+                canvas.clipRect(0, 0, w, h);
+                face.draw(canvas, w, h, state);
+                canvas.restore();
+                if (state.editing) { // the edge of the screen being arranged
+                    outline.setStrokeWidth(Ui.dp(getContext(), 1) / camScale);
+                    canvas.drawRect(0, 0, w, h, outline);
+                }
+                canvas.restore();
+                if (moveCamera(w, h)) postInvalidateOnAnimation();
+            } else {
+                face.draw(canvas, w, h, state);
+            }
         }
 
         boolean rolling = state.animate && state.now.get(Calendar.SECOND) == 0
@@ -544,6 +620,12 @@ final class ClockView extends View {
             long frame = Scenes.frameDelay(state.scene);
             postInvalidateDelayed(frame > 0 ? frame : 50);
         }
+    }
+
+    private final Paint outline = new Paint();
+    {
+        outline.setStyle(Paint.Style.STROKE);
+        outline.setColor(0x55FFFFFF);
     }
 
     private void page(Canvas canvas, int scene, float offset, int w, int h) {
@@ -661,7 +743,8 @@ final class ClockView extends View {
     /** In edit mode a touch picks up a widget, which snaps into line; two fingers resize it. */
     private boolean editTouch(MotionEvent e, int slop) {
         pinch.onTouchEvent(e);
-        float x = e.getX(), y = e.getY();
+        // Back from the screen to the arrangement, which the camera has moved and scaled.
+        float x = (e.getX() - camX) / camScale, y = (e.getY() - camY) / camScale;
         int w = getWidth(), h = getHeight();
         boolean wide = w > h;
         switch (e.getActionMasked()) {
@@ -669,6 +752,7 @@ final class ClockView extends View {
                 downX = x;
                 downY = y;
                 dragging = pinched = false;
+                holding = true;
                 selected = at(x, y);
                 if (selected != null) {
                     grabX = (wide ? selected.x : selected.px) * w - x;
@@ -684,7 +768,7 @@ final class ClockView extends View {
                 return true;
             case MotionEvent.ACTION_MOVE: {
                 if (selected == null || pinched) return true;
-                if (!dragging && Math.hypot(x - downX, y - downY) < slop) return true;
+                if (!dragging && Math.hypot(x - downX, y - downY) * camScale < slop) return true;
                 dragging = true;
                 float nx = snap(x + grabX, w, true), ny = snap(y + grabY, h, false);
                 nx = Math.max(0.03f, Math.min(0.97f, nx / w));
@@ -701,6 +785,7 @@ final class ClockView extends View {
             }
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL:
+                holding = false;
                 state.guideX = state.guideY = -1;
                 if (dragging || pinched) widgetsChanged();
                 invalidate();
@@ -711,7 +796,7 @@ final class ClockView extends View {
     }
 
     private float snap(float position, int size, boolean horizontal) {
-        float reach = Ui.dp(getContext(), 8), best = -1;
+        float reach = Ui.dp(getContext(), 8) / camScale, best = -1;
         boolean wide = getWidth() > getHeight();
         if (Math.abs(position - size / 2f) < reach) best = size / 2f;
         for (Widget other : widgets) {

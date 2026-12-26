@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.app.Dialog;
 import android.content.Context;
 import android.content.ContextWrapper;
+import android.content.SharedPreferences;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
@@ -146,6 +147,29 @@ final class Sheet {
     }
 
     // ---- Ready-made prompts ----
+
+    /** Name and date for the countdown. */
+    static void event(Context c, SharedPreferences prefs, Runnable done) {
+        EditText input = Sheet.field(c, "Name, e.g. Holiday", prefs.getString("eventName", ""));
+        input.setSingleLine();
+        Sheet sheet = new Sheet(c, "Countdown to").add(input).button("Cancel", false, null);
+        if (prefs.contains("eventName")) {
+            sheet.button("Remove", false, () -> {
+                prefs.edit().remove("eventName").remove("eventDay").apply();
+                done.run();
+            });
+        }
+        sheet.button("Pick date", true, () -> {
+            String name = input.getText().toString().trim();
+            LocalDate start = prefs.contains("eventDay")
+                    ? LocalDate.ofEpochDay(prefs.getLong("eventDay", 0)) : LocalDate.now();
+            Sheet.date(c, start, day -> {
+                prefs.edit().putString("eventName", name.isEmpty() ? "the day" : name)
+                        .putLong("eventDay", day.toEpochDay()).apply();
+                done.run();
+            });
+        }).show();
+    }
 
     /** A list to pick one from; `checked` is marked, or nothing if negative. */
     static void list(Context c, String title, String[] names, int checked, IntConsumer pick) {

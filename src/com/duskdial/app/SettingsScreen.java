@@ -10,15 +10,14 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
 import android.view.animation.DecelerateInterpolator;
-import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
-import java.time.LocalDate;
 import java.util.function.Consumer;
+import java.util.function.IntFunction;
 import java.util.function.Supplier;
 
 /** The settings layout, separate from the activity so tools/Preview.java can render it. */
@@ -130,6 +129,12 @@ final class SettingsScreen {
         });
         add(column, themes, 4);
 
+        section("Display");
+        card();
+        toggle("24-hour time", null, "h24", Prefs.h24(c, prefs));
+        toggle("Seconds", null, "seconds", false);
+        toggle("Motion", "Moving screensavers and shading; uses more battery", "motion", true);
+
         column = pages[1];
         section("Arrange");
         card();
@@ -144,13 +149,11 @@ final class SettingsScreen {
         column = pages[2];
         section("Power and charging");
         card();
-        toggle("Extreme charging", "Dim time only at minimum brightness, black after a minute",
+        toggle("Extreme charging", "Dim outlined time at minimum brightness, black after a minute",
                 "extreme", false);
-        toggle("Power saver while charging", "Black background, outline digits, no motion", "eco", true);
-        toggle("Follow Battery Saver", "Use the low-power look whenever Android's saver is on",
-                "followSaver", true);
-        choose("Black screen after", "blankMin", 5, new int[] {0, 1, 5, 15, 30},
-                "%d min (0 = never)");
+        toggle("Power saver while charging", "Black background, no motion", "eco", true);
+        slider("Black screen after", "blankMin", 5, new int[] {0, 1, 2, 5, 10, 15, 30, 60},
+                n -> n == 0 ? "Never" : n + " min while saving power");
 
         section("Dimming");
         card();
@@ -160,21 +163,16 @@ final class SettingsScreen {
                 new String[] {"Never", "On a schedule", "When the room is dark"}, this::showDimRows);
         dimColor = option("Dim colors", "dimColor", prefs.getInt("dimColor", 0),
                 new String[] {"Red", "Keep theme colors"}, null);
-        dimLevel = choose("Brightness when dim", "dimPercent", 5, new int[] {1, 5, 10, 20, 40}, "%d%%");
-        darkLux = choose("Counts as dark below", "darkLux", 10, new int[] {2, 5, 10, 30, 80}, "%d lux");
-        lux = (TextView) ((LinearLayout) darkLux.getChildAt(0)).getChildAt(1);
-        nightFrom = choose("Night starts", "nightFrom", 22, HOURS, "%d:00");
-        nightTo = choose("Night ends", "nightTo", 7, HOURS, "%d:00");
+        dimLevel = slider("Brightness when dim", "dimPercent", 5, Ui.range(1, 50), n -> n + "%");
+        darkLux = slider("Counts as dark below", "darkLux", 10,
+                new int[] {2, 5, 10, 20, 30, 50, 80}, this::darkWords);
+        lux = (TextView) darkLux.getChildAt(1);
+        nightFrom = slider("Night starts", "nightFrom", 22, Ui.range(0, 23), n -> n + ":00");
+        nightTo = slider("Night ends", "nightTo", 7, Ui.range(0, 23), n -> n + ":00");
         showDimRows();
 
         column = pages[3];
-        section("Display");
-        card();
-        toggle("24-hour time", null, "h24", Prefs.h24(c, prefs));
-        toggle("Seconds", null, "seconds", false);
-        toggle("Motion", "Moving screensavers and shading; uses more battery", "motion", true);
-
-        section("Your content");
+        section("Screensaver photos");
         card();
         LinearLayout photos = row("Photos", "Pick one or several; they change each minute",
                 v -> actions.choosePhoto());
@@ -187,13 +185,6 @@ final class SettingsScreen {
         });
         picture.setClipToOutline(true);
         photos.addView(picture, new LinearLayout.LayoutParams(dp(72), dp(48)));
-        value("Countdown", this::eventSummary, this::editEvent);
-
-        section("Focus timer");
-        card();
-        choose("Focus", "focusMin", 25, new int[] {1, 10, 15, 20, 25, 30, 45, 50, 60, 90}, "%d min");
-        choose("Short break", "shortMin", 5, new int[] {1, 3, 5, 10, 15}, "%d min");
-        choose("Long break", "longMin", 15, new int[] {10, 15, 20, 30, 45}, "%d min");
 
         section("On top");
         card();
@@ -343,11 +334,6 @@ final class SettingsScreen {
         return row;
     }
 
-    private static final int[] HOURS = new int[24];
-    static {
-        for (int i = 0; i < 24; i++) HOURS[i] = i;
-    }
-
     /** A row showing its current value; the editor calls the Runnable after saving. */
     private LinearLayout value(String title, Supplier<String> current, Consumer<Runnable> editor) {
         LinearLayout row = row(title, current.get(), null);
@@ -397,26 +383,30 @@ final class SettingsScreen {
         nightTo.setVisibility(mode == Prefs.DIM_SCHEDULE ? View.VISIBLE : View.GONE);
     }
 
-    /** Live reading under the darkness setting, to help choose it. Negative: no sensor. */
-    void showLight(float reading) {
-        lux.setText(prefs.getInt("darkLux", 10) + " lux  \u00B7  "
-                + (reading < 0 ? "no light sensor, using the schedule hours"
-                : "room is " + Math.round(reading) + " lux now"));
+    private float roomLux = Float.NaN;
+
+    /** The setting with a live reading beside it, to help choose. */
+    private String darkWords(int limit) {
+        String room = Float.isNaN(roomLux) ? "" : "  \u00B7  " + (roomLux < 0
+                ? "no light sensor, using the schedule hours"
+                : "room is " + Math.round(roomLux) + " lux now");
+        return limit + " lux" + room;
     }
 
-    private LinearLayout choose(String title, String key, int fallback, int[] options, String format) {
-        return value(title, () -> String.format(format, prefs.getInt(key, fallback)), done -> {
-            String[] names = new String[options.length];
-            int checked = -1;
-            for (int i = 0; i < options.length; i++) {
-                names[i] = String.format(format, options[i]);
-                if (options[i] == prefs.getInt(key, fallback)) checked = i;
-            }
-            Sheet.list(c, title, names, checked, which -> {
-                prefs.edit().putInt(key, options[which]).apply();
-                done.run();
-            });
+    /** A live light reading. Negative: no sensor. */
+    void showLight(float reading) {
+        roomLux = reading;
+        lux.setText(darkWords(prefs.getInt("darkLux", 10)));
+    }
+
+    private LinearLayout slider(String title, String key, int fallback, int[] stops,
+            IntFunction<String> words) {
+        LinearLayout row = Ui.slider(c, title, stops, prefs.getInt(key, fallback), words, n -> {
+            prefs.edit().putInt(key, n).apply();
+            preview.refresh();
         });
+        card.addView(row);
+        return row;
     }
 
     private void chooseLayout() {
@@ -425,35 +415,6 @@ final class SettingsScreen {
             preview.reloadWidgets();
             preview.replay();
         });
-    }
-
-    private String eventSummary() {
-        String name = prefs.getString("eventName", null);
-        return name == null ? "Count the days to something"
-                : name + ", " + LocalDate.ofEpochDay(prefs.getLong("eventDay", 0));
-    }
-
-    /** Asks for a name, then a date. */
-    private void editEvent(Runnable done) {
-        EditText input = Sheet.field(c, "Name, e.g. Holiday", prefs.getString("eventName", ""));
-        input.setSingleLine();
-        Sheet sheet = new Sheet(c, "Countdown to").add(input).button("Cancel", false, null);
-        if (prefs.contains("eventName")) {
-            sheet.button("Remove", false, () -> {
-                prefs.edit().remove("eventName").remove("eventDay").apply();
-                done.run();
-            });
-        }
-        sheet.button("Pick date", true, () -> {
-            String name = input.getText().toString().trim();
-            LocalDate start = prefs.contains("eventDay")
-                    ? LocalDate.ofEpochDay(prefs.getLong("eventDay", 0)) : LocalDate.now();
-            Sheet.date(c, start, day -> {
-                prefs.edit().putString("eventName", name.isEmpty() ? "the day" : name)
-                        .putLong("eventDay", day.toEpochDay()).apply();
-                done.run();
-            });
-        }).show();
     }
 
     private void toggle(String title, String subtitle, String key, boolean fallback) {

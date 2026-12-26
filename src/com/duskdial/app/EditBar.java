@@ -7,18 +7,21 @@ import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
 
-/** The panel for arranging widgets: every choice is on show, so nothing has to be cycled through. */
+/** The sidebar for arranging widgets: the widgets on screen, or everything about the chosen one. */
 final class EditBar {
     interface Actions {
+        void select(Widget widget);
         void style(int style);
         void color(int color);
         /** While the size slider moves; `done` once it is let go. */
         void size(float scale, boolean done);
-        /** Change a note's text or a city, or reset the focus timer. */
-        void special();
+        void option(int index, int choice);
+        /** One of this widget's own buttons, by its name. */
+        void action(String name);
         void front();
         void remove();
         void undo();
@@ -27,57 +30,106 @@ final class EditBar {
         void done();
     }
 
+    /** Buttons for things only one kind of widget can do. */
+    private static String[] buttons(int type) {
+        switch (type) {
+            case Widget.NOTE: return new String[] {"Edit text"};
+            case Widget.CITY: return new String[] {"Change city"};
+            case Widget.COUNTDOWN: return new String[] {"Change event"};
+            case Widget.ALARM:
+            case Widget.SLEEP: return new String[] {"Open alarms"};
+            case Widget.PHOTO: return new String[] {"Choose photos"};
+            case Widget.FOCUS:
+                return new String[] {"Focus length", "Short break", "Long break", "Skip", "Reset"};
+            default: return new String[0];
+        }
+    }
+
     private static final int STEPS = 200;
 
-    /** Fills `bar` for the selected widget, or for none. */
-    static void fill(LinearLayout bar, Widget widget, Face.Theme theme, boolean canAdd,
-            boolean canUndo, Actions actions) {
+    /** Fills `bar`; `tall` puts the bottom buttons in two rows, for a narrow sidebar. */
+    static void fill(LinearLayout bar, java.util.List<Widget> widgets, Widget widget, Face.Theme theme,
+            boolean canAdd, boolean canUndo, boolean tall, Actions actions) {
         Context c = bar.getContext();
+        // Keep the place in the list when the same thing is rebuilt.
+        View old = bar.findViewWithTag("scroll");
+        Object shown = old == null ? null : ((View) old.getParent()).getTag();
+        int scrolled = shown == widget || shown == null && widget == null ? old == null ? 0
+                : old.getScrollY() : 0;
         bar.removeAllViews();
         int gap = Ui.dp(c, 3);
+
+        LinearLayout head = new LinearLayout(c);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        TextView name = Ui.text(c, widget == null ? "Widgets" : Widget.TYPES[widget.type], 18, Ui.TEXT);
+        name.setPadding(gap * 3, 0, 0, 0);
+        name.setMaxLines(1);
+        head.addView(name, new LinearLayout.LayoutParams(0, Ui.dp(c, 50), 1));
+        name.setGravity(Gravity.CENTER_VERTICAL);
+        if (widget != null) head.addView(chip(c, "All", false, v -> actions.select(null)), wrap(c));
+        bar.addView(head, new LinearLayout.LayoutParams(-1, -2));
+
+        LinearLayout content = new LinearLayout(c);
+        content.setOrientation(LinearLayout.VERTICAL);
         if (widget == null) {
-            TextView help = Ui.text(c, "Tap a widget to change it. Drag to move, pinch to resize.",
-                    13, Ui.DIM);
-            help.setGravity(Gravity.CENTER);
-            help.setPadding(gap * 3, gap, gap * 3, gap * 2);
-            bar.addView(help, new LinearLayout.LayoutParams(-1, -2));
+            content.addView(caption(c, "Tap one here or on the screen. Drag to move, pinch to resize."));
+            for (Widget each : widgets) {
+                TextView row = chip(c, Widget.TYPES[each.type], false, v -> actions.select(each));
+                content.addView(row, full(c));
+            }
         } else {
-            selected(bar, widget, theme, actions);
+            selected(content, widget, theme, actions);
         }
-        LinearLayout main = new LinearLayout(c);
+        ScrollView scroll = new ScrollView(c);
+        scroll.setTag("scroll");
+        scroll.addView(content);
+        bar.setTag(widget);
+        bar.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        if (scrolled > 0) scroll.post(() -> scroll.setScrollY(scrolled));
+
         TextView undo = chip(c, "Undo", false, v -> actions.undo());
         enable(undo, canUndo);
-        main.addView(undo, cell(c, 1));
         TextView add = chip(c, "+ Add", false, v -> actions.add());
         enable(add, canAdd);
-        main.addView(add, cell(c, 1));
-        main.addView(chip(c, "Layouts", false, v -> actions.layouts()), cell(c, 1.1f));
-        main.addView(chip(c, "Done", true, v -> actions.done()), cell(c, 1));
-        bar.addView(main, new LinearLayout.LayoutParams(-1, -2));
+        TextView[] main = {undo, add, chip(c, "Layouts", false, v -> actions.layouts()),
+                chip(c, "Done", true, v -> actions.done())};
+        int across = tall ? 2 : 4;
+        LinearLayout row = null;
+        for (int i = 0; i < main.length; i++) {
+            if (i % across == 0) {
+                row = new LinearLayout(c);
+                bar.addView(row, new LinearLayout.LayoutParams(-1, -2));
+            }
+            row.addView(main[i], cell(c, 1));
+        }
     }
 
     private static void selected(LinearLayout bar, Widget widget, Face.Theme theme, Actions actions) {
         Context c = bar.getContext();
         int gap = Ui.dp(c, 3);
 
-        LinearLayout head = new LinearLayout(c);
-        head.setGravity(Gravity.CENTER_VERTICAL);
-        TextView name = Ui.text(c, Widget.TYPES[widget.type], 16, Ui.TEXT);
-        name.setPadding(gap * 3, 0, 0, 0);
-        name.setMaxLines(1);
-        head.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
-        String special = widget.type == Widget.NOTE ? "Edit text"
-                : widget.type == Widget.CITY ? "Change city"
-                : widget.type == Widget.FOCUS ? "Reset" : null;
-        if (special != null) head.addView(chip(c, special, false, v -> actions.special()), wrap(c));
-        head.addView(chip(c, "To front", false, v -> actions.front()), wrap(c));
-        TextView remove = chip(c, "Remove", false, v -> actions.remove());
-        remove.setTextColor(0xFFFF9B93);
-        head.addView(remove, wrap(c));
-        bar.addView(head, new LinearLayout.LayoutParams(-1, -2));
+        // First, what only this widget has.
+        String[][] options = Widget.options(widget.type);
+        for (int i = 0; i < options.length; i++) {
+            final int index = i;
+            bar.addView(caption(c, options[i][0]));
+            LinearLayout row = new LinearLayout(c);
+            for (int j = 1; j < options[i].length; j++) {
+                final int choice = j - 1;
+                boolean on = widget.option(i) == choice;
+                TextView b = chip(c, options[i][j], on, v -> actions.option(index, choice));
+                b.setSelected(on);
+                row.addView(b, cell(c, 1));
+            }
+            bar.addView(row, new LinearLayout.LayoutParams(-1, -2));
+        }
+        for (String button : buttons(widget.type)) {
+            bar.addView(chip(c, button, false, v -> actions.action(button)), full(c));
+        }
 
+        bar.addView(caption(c, "Style"));
         String[] styles = widget.styles();
-        int across = styles.length > 4 ? 3 : styles.length;
+        int across = styles.length > 4 ? 3 : 2;
         LinearLayout row = null;
         for (int i = 0; i < styles.length; i++) {
             if (i % across == 0) {
@@ -91,6 +143,7 @@ final class EditBar {
             row.addView(b, cell(c, 1));
         }
 
+        bar.addView(caption(c, "Color"));
         LinearLayout colors = new LinearLayout(c);
         for (int i = 0; i < Widget.COLORS.length; i++) {
             final int color = i;
@@ -114,11 +167,7 @@ final class EditBar {
         }
         bar.addView(colors, new LinearLayout.LayoutParams(-1, -2));
 
-        LinearLayout size = new LinearLayout(c);
-        size.setGravity(Gravity.CENTER_VERTICAL);
-        TextView label = Ui.text(c, "Size", 13, Ui.DIM);
-        label.setPadding(gap * 3, 0, 0, 0);
-        size.addView(label);
+        bar.addView(caption(c, "Size"));
         SeekBar slider = new SeekBar(c);
         slider.setMax(STEPS);
         slider.setProgress(progress(widget.scale));
@@ -142,8 +191,27 @@ final class EditBar {
                 actions.size(scale(s.getProgress()), true);
             }
         });
-        size.addView(slider, new LinearLayout.LayoutParams(0, Ui.dp(c, 44), 1));
-        bar.addView(size, new LinearLayout.LayoutParams(-1, -2));
+        bar.addView(slider, new LinearLayout.LayoutParams(-1, Ui.dp(c, 44)));
+
+        LinearLayout end = new LinearLayout(c);
+        end.setPadding(0, gap * 3, 0, gap * 3);
+        end.addView(chip(c, "To front", false, v -> actions.front()), cell(c, 1));
+        TextView remove = chip(c, "Remove", false, v -> actions.remove());
+        remove.setTextColor(0xFFFF9B93);
+        end.addView(remove, cell(c, 1));
+        bar.addView(end, new LinearLayout.LayoutParams(-1, -2));
+    }
+
+    private static TextView caption(Context c, String text) {
+        TextView t = Ui.text(c, text, 13, Ui.DIM);
+        t.setPadding(Ui.dp(c, 9), Ui.dp(c, 10), Ui.dp(c, 9), Ui.dp(c, 2));
+        return t;
+    }
+
+    private static LinearLayout.LayoutParams full(Context c) {
+        LinearLayout.LayoutParams p = cell(c, 0);
+        p.width = -1;
+        return p;
     }
 
     /** The slider is even in ratios, so small sizes are as easy to set as large ones. */

@@ -54,7 +54,8 @@ final class Face {
         boolean h24 = true, seconds, charging;
         boolean night;              // red palette
         boolean art;                // a screensaver shown on its own, without widgets
-        boolean eco;                // black background and outline digits, to save power
+        boolean eco;                // black background, to save power
+        boolean extreme;            // extreme charging: outline digits too
         boolean motion;             // moving scenes, shading and a breathing colon
         boolean animate;            // roll digits when the minute changes
         float intro = 1;            // 0..1 while things make their entrance
@@ -124,7 +125,7 @@ final class Face {
         h = height;
         u = Math.min(w, h);
         theme = themeFor(s);
-        outline = s.eco;
+        outline = s.extreme;
         shade = s.motion && !s.eco && !s.night;
         intro = s.intro;
         millis = s.millis;
@@ -139,8 +140,18 @@ final class Face {
         c.save();
         c.translate((float) Math.sin(minute * 1.7) * shift, (float) Math.cos(minute * 1.1) * shift);
         for (Widget widget : s.widgets) {
-            if (widget.type == Widget.CLOCK) clock(c, s, widget);
-            else info(c, s, widget);
+            boolean h24 = s.h24, seconds = s.seconds;
+            if (widget.type == Widget.CLOCK || widget.type == Widget.CITY) {
+                if (widget.option(0) > 0) s.h24 = widget.option(0) == 2;
+            }
+            if (widget.type == Widget.CLOCK) {
+                if (widget.option(1) > 0) s.seconds = widget.option(1) == 1 && !s.eco;
+                clock(c, s, widget);
+            } else {
+                info(c, s, widget);
+            }
+            s.h24 = h24;
+            s.seconds = seconds;
             if (s.editing) frame(c, s, widget);
         }
         if (s.editing) {
@@ -412,6 +423,7 @@ final class Face {
     // ---- Everything else ----
 
     private void info(Canvas c, State s, Widget widget) {
+        boolean waxing = false; // the moon only
         String value, caption;
         float done = 1;
         int icon = NONE;
@@ -525,6 +537,7 @@ final class Face {
                 double months = (now.getTimeInMillis() - 947182440000L) / 86_400_000.0 / 29.530588853;
                 float lit = (float) (1 - Math.cos((months - Math.floor(months)) * 2 * Math.PI)) / 2;
                 value = Math.round(lit * 100) + "%";
+                waxing = months - Math.floor(months) < 0.5;
                 caption = "moon";
                 done = lit;
                 break;
@@ -537,6 +550,44 @@ final class Face {
             default:
                 value = widget.text;
                 caption = "";
+        }
+
+        // This widget's own settings, the label last.
+        String[][] options = Widget.options(widget.type);
+        boolean other = options.length > 0 && widget.option(0) == 1;
+        if (other) {
+            switch (widget.type) {
+                case Widget.DATE:
+                    caption = String.format(Locale.getDefault(), "%tb", now);
+                    break;
+                case Widget.HEAT:
+                    if (s.celsius != Integer.MIN_VALUE) value = Math.round(s.celsius * 1.8f + 32) + "\u00B0";
+                    break;
+                case Widget.YEAR:
+                case Widget.DAY:
+                    done = 1 - done;
+                    value = (int) Math.ceil(done * 100) + "%";
+                    caption += " left";
+                    break;
+                case Widget.STORAGE:
+                    if (s.freeBytes >= 0) {
+                        value = (s.totalBytes - s.freeBytes) / 1_000_000_000L + " GB";
+                        done = 1 - done;
+                        caption = "used";
+                    }
+                    break;
+                case Widget.MOON:
+                    value = done < 0.03f ? "New" : done > 0.97f ? "Full"
+                            : Math.abs(done - 0.5f) < 0.08f ? "Half" : done < 0.5f ? "Crescent" : "Gibbous";
+                    break;
+                default:
+                    break;
+            }
+        }
+        int last = options.length - 1;
+        if (last >= 0 && options[last][0].equals("Label")
+                && widget.option(last) == options[last].length - 2) {
+            caption = "";
         }
 
         boolean wide = w > h;
@@ -564,13 +615,30 @@ final class Face {
                 break;
             }
             case Widget.BLOCK: {
-                float half = k * 0.11f, tall = k * 0.075f;
-                box.set(cx - half, cy - tall, cx + half, cy + tall);
-                paint.setColor((color & 0x00FFFFFF) | 0x2A000000);
-                c.drawRoundRect(box, tall * 0.45f, tall * 0.45f, paint);
+                float half = k * 0.16f, corner = half * 0.28f;
+                box.set(cx - half, cy - half, cx + half, cy + half);
+                if (!outline) { // lit from the top; extreme charging keeps to the outline
+                    paint.setShader(new LinearGradient(cx, box.top, cx, box.bottom,
+                            (color & 0x00FFFFFF) | 0x3A000000, (color & 0x00FFFFFF) | 0x14000000,
+                            Shader.TileMode.CLAMP));
+                    paint.setColor(0xFF000000);
+                    c.drawRoundRect(box, corner, corner, paint);
+                    paint.setShader(null);
+                }
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(Math.max(1, u * 0.002f));
+                paint.setColor((color & 0x00FFFFFF) | 0x55000000);
+                c.drawRoundRect(box, corner, corner, paint);
+                paint.setStyle(Paint.Style.FILL);
+                boolean flag = widget.type == Widget.ALARM ? s.alarm != null
+                        : widget.type == Widget.MOON ? waxing : s.charging;
+                BlockArt.draw(c, paint, widget.type, cx, cy - half * 0.38f, half * 0.42f, color,
+                        done * clamp(intro * 1.3f), flag, now);
                 boolean one = caption.isEmpty();
-                if (!one) label(c, caption, cx, cy - tall * 0.5f, tall * 0.32f, color, medium, half * 1.7f);
-                label(c, value, cx, cy + (one ? 0 : tall * 0.2f), tall * 0.85f, color, round, half * 1.7f);
+                label(c, value, cx, cy + half * (one ? 0.5f : 0.35f), half * (one ? 0.3f : 0.42f),
+                        color, round, half * 1.75f);
+                if (!one) label(c, caption, cx, cy + half * 0.73f, half * 0.17f, color, medium,
+                        half * 1.7f);
                 break;
             }
             case Widget.TEXT: {
@@ -584,7 +652,8 @@ final class Face {
                 break;
             }
             default: {
-                String text = widget.type == Widget.COUNTDOWN ? value + " \u00B7 " + caption
+                String text = caption.isEmpty() ? value
+                        : widget.type == Widget.COUNTDOWN ? value + " \u00B7 " + caption
                         : widget.type == Widget.CITY || widget.type == Widget.DATE
                         || widget.type == Widget.MOON || widget.type == Widget.FOCUS
                         || widget.type >= Widget.SLEEP
@@ -603,7 +672,8 @@ final class Face {
         float cell = k * 0.043f;
         Calendar first = (Calendar) s.now.clone();
         first.set(Calendar.DAY_OF_MONTH, 1);
-        int blanks = (first.get(Calendar.DAY_OF_WEEK) + 5) % 7;
+        // Days to skip before the 1st: from Monday, or from Sunday.
+        int blanks = (first.get(Calendar.DAY_OF_WEEK) + (widget.option(0) == 1 ? 6 : 5)) % 7;
         int days = s.now.getActualMaximum(Calendar.DAY_OF_MONTH);
         int weeks = (blanks + days + 6) / 7;
         float halfW = cell * 3.9f, halfH = cell * (weeks + 2) / 2;
@@ -733,7 +803,7 @@ final class Face {
         paint.setAlpha(alpha);
     }
 
-    /** Draws text filled, or as a thin outline when saving power. */
+    /** Draws text filled, or as a thin outline in extreme charging. */
     private void put(Canvas c, String text, float x, float base) {
         if (!outline) {
             if (shade) { // lit from above

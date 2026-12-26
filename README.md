@@ -8,7 +8,7 @@ A desk and night clock and screensaver for Android, where everything on screen i
 
 - **Widgets:** clock, date, battery, next alarm, countdown, city time, moon, focus timer, note, calendar, sleep left, time to full, charging power,
   battery temperature, photo, year and day progress, week number, days to the weekend and free space.
-  Drag to move, pinch to resize, tap to change style and color.
+  Drag to move, pinch to resize; a sidebar zooms in on each one and holds its own settings.
 - **Clock styles:** Bubble, Tall, Flip, Pixel, Thin and Analog.
 - **Layouts:** Classic, Minimal, Desk, Bedside and Travel.
 - **Screensavers:** Plain, City, Rain and Waves show a clock; Colors, Photos and Aquarium are

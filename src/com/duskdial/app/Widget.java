@@ -45,6 +45,7 @@ final class Widget {
     float x = 0.5f, y = 0.5f;   // landscape
     float px = 0.5f, py = 0.5f; // portrait
     String text = "";           // note text, or a city's time zone
+    int opt;                    // this widget's own settings, three bits each; 0 is the default
     final RectF bounds = new RectF(); // where it was last drawn
 
     Widget(int type) {
@@ -52,6 +53,34 @@ final class Widget {
         if (type == NOTE) text = "Hello";
         if (type == CITY) text = "Europe/London";
         if (type == FOCUS) style = RING;
+    }
+
+    /** The settings this kind of widget has: a title, then its choices, the default first. */
+    static String[][] options(int type) {
+        String[] label = {"Label", "Shown", "Hidden"};
+        String[] time = {"Time", "Auto", "12-hour", "24-hour"};
+        switch (type) {
+            case CLOCK: return new String[][] {time, {"Seconds", "Auto", "Show", "Hide"}};
+            case DATE: return new String[][] {{"Label", "Weekday", "Month", "Hidden"}};
+            case CITY: return new String[][] {time, label};
+            case CALENDAR: return new String[][] {{"Week starts", "Monday", "Sunday"}};
+            case HEAT: return new String[][] {{"Unit", "\u00B0C", "\u00B0F"}, label};
+            case YEAR:
+            case DAY: return new String[][] {{"Count", "Passed", "Left"}, label};
+            case STORAGE: return new String[][] {{"Count", "Free", "Used"}, label};
+            case MOON: return new String[][] {{"Value", "Percent", "Phase"}, label};
+            case NOTE:
+            case PHOTO: return new String[0][];
+            default: return new String[][] {label};
+        }
+    }
+
+    int option(int i) {
+        return opt >> i * 3 & 7;
+    }
+
+    void setOption(int i, int choice) {
+        opt = opt & ~(7 << i * 3) | choice << i * 3;
     }
 
     String[] styles() {
@@ -98,14 +127,14 @@ final class Widget {
                 l.add(at(BATTERY, PILL, 1, .83f, .08f, .76f, .05f));
                 break;
             case 3: // Bedside
-                l.add(at(CLOCK, BUBBLE, .85f, .5f, .4f, .5f, .4f));
-                l.add(at(ALARM, BLOCK, 1.2f, .35f, .83f, .3f, .82f));
+                l.add(at(CLOCK, BUBBLE, .72f, .5f, .37f, .5f, .4f));
+                l.add(at(ALARM, BLOCK, .9f, .35f, .83f, .3f, .82f));
                 l.add(at(MOON, RING, 1.1f, .65f, .83f, .7f, .82f));
                 break;
             case 4: // Travel
                 l.add(at(CLOCK, FLIP, .7f, .5f, .38f, .5f, .35f));
-                l.add(at(CITY, BLOCK, 1.4f, .32f, .8f, .28f, .78f));
-                Widget tokyo = at(CITY, BLOCK, 1.4f, .68f, .8f, .72f, .78f);
+                l.add(at(CITY, BLOCK, 1.15f, .32f, .8f, .28f, .78f));
+                Widget tokyo = at(CITY, BLOCK, 1.15f, .68f, .8f, .72f, .78f);
                 tokyo.text = "Asia/Tokyo";
                 l.add(tokyo);
                 break;
@@ -131,6 +160,7 @@ final class Widget {
                         (float) o.getDouble("py"));
                 w.color = o.getInt("color");
                 w.text = o.optString("text", "");
+                w.opt = o.optInt("opt", 0);
                 list.add(w);
             }
         } catch (JSONException e) {
@@ -144,7 +174,7 @@ final class Widget {
         try {
             for (Widget w : list) {
                 a.put(new JSONObject().put("type", w.type).put("style", w.style).put("scale", w.scale)
-                        .put("color", w.color).put("text", w.text).put("x", w.x).put("y", w.y)
+                        .put("color", w.color).put("opt", w.opt).put("text", w.text).put("x", w.x).put("y", w.y)
                         .put("px", w.px).put("py", w.py));
             }
         } catch (JSONException e) {

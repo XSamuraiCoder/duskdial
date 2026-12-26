@@ -1,9 +1,11 @@
 package com.duskdial.app;
 
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
 import android.content.SharedPreferences;
-import android.content.res.Configuration;
 import android.os.Bundle;
+import android.provider.AlarmClock;
 import android.util.DisplayMetrics;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -107,12 +109,15 @@ public class ClockActivity extends Activity implements ClockView.Listener {
         tools.setOrientation(LinearLayout.VERTICAL);
         tools.setClickable(true);
         tools.setPadding(pad, pad, pad, pad);
-        tools.setBackground(Ui.box(0xF2141419, Ui.dp(this, 24)));
+        tools.setBackgroundColor(0xF2141419);
         tools.setVisibility(View.GONE);
         FrameLayout.LayoutParams edge = new FrameLayout.LayoutParams(-2, -2);
-        edge.setMargins(pad, pad, pad, pad);
         root.addView(tools, edge);
         setContentView(root);
+        // Rotating turns the sidebar into a bottom panel and back.
+        clock.addOnLayoutChangeListener((v, l, t, r, b, oldL, oldT, oldR, oldB) -> {
+            if (r - l != oldR - oldL || b - t != oldB - oldT) v.post(this::onEdit);
+        });
         if (getIntent().getBooleanExtra("edit", false)) clock.edit(true);
     }
 
@@ -150,8 +155,25 @@ public class ClockActivity extends Activity implements ClockView.Listener {
             return;
         }
         final Widget widget = clock.selected();
-        EditBar.fill(tools, widget, Face.THEMES[prefs.getInt("theme", Face.PAPER) % Face.THEMES.length],
-                clock.widgetCount() < Widget.MAX, clock.canUndo(), new EditBar.Actions() {
+        // A sidebar down the right when the screen is wide, along the bottom when it is tall.
+        DisplayMetrics screen = getResources().getDisplayMetrics();
+        int across = root.getWidth() > 0 ? root.getWidth() : screen.widthPixels;
+        int down = root.getHeight() > 0 ? root.getHeight() : screen.heightPixels;
+        boolean wide = across > down;
+        FrameLayout.LayoutParams place = (FrameLayout.LayoutParams) tools.getLayoutParams();
+        place.width = wide ? Math.min(Ui.dp(this, 290), across / 2) : -1;
+        place.height = wide ? -1 : down / 2;
+        place.gravity = wide ? Gravity.RIGHT : Gravity.BOTTOM;
+        tools.setLayoutParams(place);
+        clock.setInsets(wide ? place.width : 0, wide ? 0 : place.height);
+
+        EditBar.fill(tools, clock.widgets(), widget,
+                Face.THEMES[prefs.getInt("theme", Face.PAPER) % Face.THEMES.length],
+                clock.widgetCount() < Widget.MAX, clock.canUndo(), wide, new EditBar.Actions() {
+            @Override public void select(Widget chosen) {
+                clock.select(chosen);
+            }
+
             @Override public void style(int style) {
                 widget.style = style;
                 clock.widgetsChanged();
@@ -164,18 +186,18 @@ public class ClockActivity extends Activity implements ClockView.Listener {
 
             @Override public void size(float scale, boolean done) {
                 widget.scale = scale;
+                clock.hold(!done); // zooming while sliding would hide the change in size
                 // Rebuilding the bar mid-drag would drop the slider from under the finger.
                 if (done) clock.widgetsChanged();
-                else clock.invalidate();
             }
 
-            @Override public void special() {
-                if (widget.type == Widget.NOTE) editNote(widget);
-                else if (widget.type == Widget.CITY) chooseCity(widget);
-                else {
-                    Pomodoro.reset(prefs);
-                    clock.refresh();
-                }
+            @Override public void option(int index, int choice) {
+                widget.setOption(index, choice);
+                clock.widgetsChanged();
+            }
+
+            @Override public void action(String name) {
+                widgetAction(widget, name);
             }
 
             @Override public void front() {
@@ -203,29 +225,56 @@ public class ClockActivity extends Activity implements ClockView.Listener {
                 if (getIntent().getBooleanExtra("edit", false)) finish();
             }
         });
-
-        // Beside the widget when the screen is wide, above or below it when tall. With nothing
-        // picked, sit in the middle so no widget is hidden underneath.
-        DisplayMetrics screen = getResources().getDisplayMetrics();
-        boolean wide = screen.widthPixels > screen.heightPixels;
-        FrameLayout.LayoutParams place = (FrameLayout.LayoutParams) tools.getLayoutParams();
-        place.width = Math.min(screen.widthPixels - Ui.dp(this, 20), Ui.dp(this, 380));
-        if (widget == null) {
-            place.gravity = Gravity.CENTER;
-        } else if (wide) {
-            boolean right = widget.bounds.centerX() > clock.getWidth() / 2f;
-            place.gravity = Gravity.CENTER_VERTICAL | (right ? Gravity.LEFT : Gravity.RIGHT);
-        } else {
-            boolean lower = widget.bounds.centerY() > clock.getHeight() / 2f;
-            place.gravity = (lower ? Gravity.TOP : Gravity.BOTTOM) | Gravity.CENTER_HORIZONTAL;
-        }
-        tools.setLayoutParams(place);
         tools.setVisibility(View.VISIBLE);
     }
 
-    @Override public void onConfigurationChanged(Configuration config) {
-        super.onConfigurationChanged(config);
-        clock.post(this::onEdit); // once the clock has its new size
+    private void widgetAction(Widget widget, String name) {
+        switch (name) {
+            case "Edit text":
+                editNote(widget);
+                break;
+            case "Change city":
+                chooseCity(widget);
+                break;
+            case "Change event":
+                Sheet.event(this, prefs, clock::refresh);
+                break;
+            case "Open alarms":
+                try {
+                    startActivity(new Intent(AlarmClock.ACTION_SHOW_ALARMS));
+                } catch (ActivityNotFoundException | SecurityException e) {
+                    Sheet.tell(this, "Alarms", "Open your Clock app to change alarms.");
+                }
+                break;
+            case "Choose photos":
+                startActivity(new Intent(this, SettingsActivity.class));
+                break;
+            case "Focus length":
+                minutes(name, "focusMin", 25, 90);
+                break;
+            case "Short break":
+                minutes(name, "shortMin", 5, 30);
+                break;
+            case "Long break":
+                minutes(name, "longMin", 15, 60);
+                break;
+            case "Skip":
+                Pomodoro.skip(prefs);
+                clock.refresh();
+                break;
+            default:
+                Pomodoro.reset(prefs);
+                clock.refresh();
+        }
+    }
+
+    private void minutes(String title, String key, int standard, int most) {
+        Sheet sheet = new Sheet(this, title);
+        sheet.add(Ui.slider(this, "Minutes", Ui.range(1, most), prefs.getInt(key, standard),
+                n -> n + " min", n -> {
+                    prefs.edit().putInt(key, n).apply();
+                    clock.refresh();
+                })).button("Done", true, null).show();
     }
 
     private void addWidget() {

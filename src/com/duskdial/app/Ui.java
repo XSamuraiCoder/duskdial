@@ -1,5 +1,8 @@
 package com.duskdial.app;
 
+import java.util.function.IntFunction;
+import java.util.function.IntConsumer;
+import android.widget.SeekBar;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Canvas;
@@ -85,6 +88,47 @@ final class Ui {
         b.setOnClickListener(click);
         springy(b);
         return b;
+    }
+
+    /** A title, the chosen value in words, and a slider that stops at each choice. */
+    static LinearLayout slider(Context c, String title, int[] stops, int current,
+            IntFunction<String> words, IntConsumer save) {
+        LinearLayout box = new LinearLayout(c);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(c, 18), dp(c, 10), dp(c, 14), dp(c, 4));
+        box.addView(text(c, title, 16, TEXT));
+        TextView value = text(c, words.apply(current), 13, DIM);
+        box.addView(value);
+        int nearest = 0;
+        for (int i = 1; i < stops.length; i++) {
+            if (Math.abs(stops[i] - current) < Math.abs(stops[nearest] - current)) nearest = i;
+        }
+        SeekBar bar = new SeekBar(c);
+        bar.setMax(stops.length - 1);
+        bar.setProgress(nearest);
+        bar.setProgressTintList(ColorStateList.valueOf(ACCENT));
+        bar.setThumbTintList(ColorStateList.valueOf(ACCENT));
+        bar.setContentDescription(title);
+        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar s, int i, boolean fromUser) {
+                if (!fromUser) return;
+                value.setText(words.apply(stops[i]));
+                save.accept(stops[i]);
+            }
+
+            @Override public void onStartTrackingTouch(SeekBar s) { }
+
+            @Override public void onStopTrackingTouch(SeekBar s) { }
+        });
+        box.addView(bar, new LinearLayout.LayoutParams(-1, dp(c, 44)));
+        return box;
+    }
+
+    /** Every whole number from `from` to `to`, as slider stops. */
+    static int[] range(int from, int to) {
+        int[] all = new int[to - from + 1];
+        for (int i = 0; i < all.length; i++) all[i] = from + i;
+        return all;
     }
 
     /** A miniature of one screensaver, with its name underneath. */
@@ -265,7 +309,7 @@ final class Ui {
             w.x = w.y = 0.5f;
             w.scale = type == Widget.CLOCK ? 1 : type == Widget.CALENDAR ? 2.7f
                     : type == Widget.PHOTO ? 2.8f : w.style == Widget.PILL ? 3.2f : w.style == Widget.RING
-                    ? 4.6f : 3.6f;
+                    ? 4.6f : 2.6f;
             state.widgets.add(w);
             setContentDescription("Add " + Widget.TYPES[type]);
             setFocusable(true);
