@@ -80,15 +80,22 @@ public class Preview {
         }
     }
 
-    /** The picture Android shows for the screensaver; copy it to res/drawable-nodpi. */
+    /**
+     * The picture Android shows for the screensaver; copy it to res/drawable-nodpi. The Screen saver
+     * page crops it to a rounded square and lays a button over the bottom, so keep the middle.
+     */
     static void dreamPreview(Face face, String dir) throws Exception {
         Face.State s = sample();
         s.scene = Scenes.CITY;
         s.theme = 9; // Sunset
         s.widgets = Widget.layout(1); // just the clock
-        s.widgets.get(0).style = Widget.BUBBLE;
-        Bitmap b = Bitmap.createBitmap(540, 960, Bitmap.Config.ARGB_8888);
-        face.draw(new Canvas(b), 540, 960, s);
+        Widget clock = s.widgets.get(0);
+        clock.style = Widget.BUBBLE;
+        clock.scale = 0.95f;
+        clock.y = 0.42f; // a little high, clear of the button
+        // A pixel wider than tall, so the time is drawn on one line.
+        Bitmap b = Bitmap.createBitmap(801, 800, Bitmap.Config.ARGB_8888);
+        face.draw(new Canvas(b), 801, 800, s);
         save(b, dir + "/dream_preview.png");
     }
 
