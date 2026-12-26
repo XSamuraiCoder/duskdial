@@ -503,10 +503,6 @@ final class Face {
                 if (s.charging) icon = BOLT;
                 break;
             case Widget.ALARM:
-                if (s.alarm == null && !s.editing) {
-                    widget.bounds.setEmpty();
-                    return;
-                }
                 value = s.alarm == null ? "Off" : s.alarm;
                 caption = "alarm";
                 icon = ALARM;

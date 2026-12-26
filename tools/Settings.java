@@ -91,6 +91,8 @@ final class Settings {
             @Override public void toggleFloating() { }
             @Override public String version() { return "0.8"; }
             @Override public boolean updatable() { return true; }
+            public boolean allowed(boolean installs) { return installs; }
+            public void openPermission(boolean installs) { }
             @Override public void checkUpdate() { }
         });
         int w = 1080, h = 2900;

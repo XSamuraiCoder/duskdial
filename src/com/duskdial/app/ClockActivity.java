@@ -2,7 +2,9 @@ package com.duskdial.app;
 
 import android.app.Activity;
 import android.content.SharedPreferences;
+import android.content.res.Configuration;
 import android.os.Bundle;
+import android.util.DisplayMetrics;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
@@ -142,80 +144,88 @@ public class ClockActivity extends Activity implements ClockView.Listener {
     @Override public void onEdit() {
         if (tools == null) return;
         dropHint();
-        tools.removeAllViews();
         if (!clock.editing()) {
+            tools.removeAllViews();
             tools.setVisibility(View.GONE);
             return;
         }
         final Widget widget = clock.selected();
-        int gap = Ui.dp(this, 4);
-        if (widget != null) {
-            LinearLayout look = new LinearLayout(this);
-            look.addView(chip(widget.styles()[widget.style % widget.styles().length], v -> {
-                widget.style = (widget.style + 1) % widget.styles().length;
+        EditBar.fill(tools, widget, Face.THEMES[prefs.getInt("theme", Face.PAPER) % Face.THEMES.length],
+                clock.widgetCount() < Widget.MAX, clock.canUndo(), new EditBar.Actions() {
+            @Override public void style(int style) {
+                widget.style = style;
                 clock.widgetsChanged();
-            }), cell(gap));
-            look.addView(chip(Widget.COLORS[widget.color % Widget.COLORS.length], v -> {
-                widget.color = (widget.color + 1) % Widget.COLORS.length;
+            }
+
+            @Override public void color(int color) {
+                widget.color = color;
                 clock.widgetsChanged();
-            }), cell(gap));
-            if (widget.type == Widget.NOTE) look.addView(chip("Text", v -> editNote(widget)), cell(gap));
-            if (widget.type == Widget.CITY) look.addView(chip("City", v -> chooseCity(widget)), cell(gap));
-            if (widget.type == Widget.FOCUS) {
-                look.addView(chip("Reset timer", v -> {
+            }
+
+            @Override public void size(float scale, boolean done) {
+                widget.scale = scale;
+                // Rebuilding the bar mid-drag would drop the slider from under the finger.
+                if (done) clock.widgetsChanged();
+                else clock.invalidate();
+            }
+
+            @Override public void special() {
+                if (widget.type == Widget.NOTE) editNote(widget);
+                else if (widget.type == Widget.CITY) chooseCity(widget);
+                else {
                     Pomodoro.reset(prefs);
                     clock.refresh();
-                }), cell(gap));
+                }
             }
-            tools.addView(look, new LinearLayout.LayoutParams(-1, -2));
-            LinearLayout size = new LinearLayout(this);
-            size.addView(chip("Smaller", v -> {
-                widget.resize(1 / 1.15f);
-                clock.widgetsChanged();
-            }), cell(gap));
-            size.addView(chip("Bigger", v -> {
-                widget.resize(1.15f);
-                clock.widgetsChanged();
-            }), cell(gap));
-            size.addView(chip("To front", v -> clock.raiseSelected()), cell(gap));
-            size.addView(chip("Remove", v -> clock.removeSelected()), cell(gap));
-            tools.addView(size, new LinearLayout.LayoutParams(-1, -2));
-        } else {
-            TextView help = Ui.text(this, "Drag to move. Tap to change. Pinch to resize.", 13, Ui.DIM);
-            help.setGravity(Gravity.CENTER);
-            help.setPadding(gap * 3, 0, gap * 3, gap);
-            tools.addView(help);
-        }
-        LinearLayout main = new LinearLayout(this);
-        if (clock.widgetCount() < Widget.MAX) main.addView(chip("+ Add", v -> addWidget()), cell(gap));
-        main.addView(chip("Layouts", v -> chooseLayout()), cell(gap));
-        main.addView(Ui.button(this, "Done", true, v -> {
-            clock.edit(false);
-            if (getIntent().getBooleanExtra("edit", false)) finish();
-        }), cell(gap));
-        tools.addView(main, new LinearLayout.LayoutParams(-1, -2));
 
-        boolean lower = widget != null && widget.bounds.centerY() > clock.getHeight() / 2f;
+            @Override public void front() {
+                clock.raiseSelected();
+            }
+
+            @Override public void remove() {
+                clock.removeSelected();
+            }
+
+            @Override public void undo() {
+                clock.undo();
+            }
+
+            @Override public void add() {
+                addWidget();
+            }
+
+            @Override public void layouts() {
+                chooseLayout();
+            }
+
+            @Override public void done() {
+                clock.edit(false);
+                if (getIntent().getBooleanExtra("edit", false)) finish();
+            }
+        });
+
+        // Beside the widget when the screen is wide, above or below it when tall. With nothing
+        // picked, sit in the middle so no widget is hidden underneath.
+        DisplayMetrics screen = getResources().getDisplayMetrics();
+        boolean wide = screen.widthPixels > screen.heightPixels;
         FrameLayout.LayoutParams place = (FrameLayout.LayoutParams) tools.getLayoutParams();
-        // With nothing picked, sit in the middle so no widget is hidden underneath.
-        place.gravity = (widget == null ? Gravity.CENTER_VERTICAL : lower ? Gravity.TOP : Gravity.BOTTOM)
-                | Gravity.CENTER_HORIZONTAL;
+        place.width = Math.min(screen.widthPixels - Ui.dp(this, 20), Ui.dp(this, 380));
+        if (widget == null) {
+            place.gravity = Gravity.CENTER;
+        } else if (wide) {
+            boolean right = widget.bounds.centerX() > clock.getWidth() / 2f;
+            place.gravity = Gravity.CENTER_VERTICAL | (right ? Gravity.LEFT : Gravity.RIGHT);
+        } else {
+            boolean lower = widget.bounds.centerY() > clock.getHeight() / 2f;
+            place.gravity = (lower ? Gravity.TOP : Gravity.BOTTOM) | Gravity.CENTER_HORIZONTAL;
+        }
         tools.setLayoutParams(place);
         tools.setVisibility(View.VISIBLE);
     }
 
-    private TextView chip(String name, View.OnClickListener click) {
-        TextView b = Ui.button(this, name, false, click);
-        b.setTextSize(14);
-        b.setSingleLine();
-        return b;
-    }
-
-    private LinearLayout.LayoutParams cell(int gap) {
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1);
-        p.setMargins(gap, gap, gap, 0);
-        p.width = -2;
-        return p;
+    @Override public void onConfigurationChanged(Configuration config) {
+        super.onConfigurationChanged(config);
+        clock.post(this::onEdit); // once the clock has its new size
     }
 
     private void addWidget() {

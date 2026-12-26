@@ -37,6 +37,9 @@ final class SettingsScreen {
         /** False in a store build, which must leave updating to the store. */
         boolean updatable();
         void checkUpdate();
+        /** Whether the phone allows drawing over other apps, or installing updates. */
+        boolean allowed(boolean installs);
+        void openPermission(boolean installs);
     }
 
     final View root;
@@ -44,7 +47,7 @@ final class SettingsScreen {
     private final Context c;
     private final LinearLayout list;
     private final Actions actions;
-    private LinearLayout floating;
+    private LinearLayout floating, overlayRow, installRow;
     private ImageView picture;
     private LinearLayout dimColor, dimLevel, darkLux, nightFrom, nightTo;
     private TextView lux;
@@ -199,6 +202,13 @@ final class SettingsScreen {
                 ? "On \u00B7 drag to move, tap to open, hold to close"
                 : "A small clock over other apps", done -> actions.toggleFloating());
 
+        section("Permissions");
+        card();
+        overlayRow = row("Show on top of other apps", "", v -> actions.openPermission(false));
+        if (actions.updatable()) {
+            installRow = row("Install updates", "", v -> actions.openPermission(true));
+        }
+
         section("About");
         card();
         if (actions.updatable()) {
@@ -266,6 +276,7 @@ final class SettingsScreen {
     void sync() {
         scenes.select(ClockView.scene(prefs));
         showFloating();
+        showPermissions();
         syncTheme();
         preview.reloadPhoto();
         Bitmap first = Prefs.thumbnail(c);
@@ -361,6 +372,18 @@ final class SettingsScreen {
     void showFloating() {
         ((TextView) ((LinearLayout) floating.getChildAt(0)).getChildAt(1)).setText(actions.floating()
                 ? "On \u00B7 drag to move, tap to open, hold to close" : "A small clock over other apps");
+    }
+
+    private void showPermissions() {
+        permission(overlayRow, false, "Needed for the floating clock");
+        if (installRow != null) permission(installRow, true, "Needed to update from inside the app");
+    }
+
+    private void permission(LinearLayout row, boolean installs, String why) {
+        boolean on = actions.allowed(installs);
+        TextView state = (TextView) ((LinearLayout) row.getChildAt(0)).getChildAt(1);
+        state.setText(on ? "Allowed" : "Off \u00B7 " + why + ". Tap to allow.");
+        state.setTextColor(on ? Ui.DIM : Ui.ACCENT);
     }
 
     /** Only the settings that matter for the chosen kind of dimming are shown. */

@@ -116,6 +116,17 @@ public class SettingsActivity extends Activity
 
     private boolean waitingForPermission, asking;
 
+    @Override public boolean allowed(boolean installs) {
+        return installs ? getPackageManager().canRequestPackageInstalls()
+                : Settings.canDrawOverlays(this);
+    }
+
+    @Override public void openPermission(boolean installs) {
+        startActivity(new Intent(installs ? Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES
+                : Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                Uri.parse("package:" + getPackageName())));
+    }
+
     @Override public boolean floating() {
         return FloatingClock.running;
     }

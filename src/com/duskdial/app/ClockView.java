@@ -34,6 +34,7 @@ import android.view.animation.DecelerateInterpolator;
 
 import java.io.File;
 import java.time.LocalDate;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.List;
@@ -86,6 +87,8 @@ final class ClockView extends View {
     private float downX, downY, dragX;
     private List<Widget> widgets;
     private Widget selected;
+    /** Earlier arrangements from this editing session, newest first; "" is the untouched default. */
+    private final ArrayDeque<String> history = new ArrayDeque<>();
     private boolean dragging, pinched;
     private float grabX, grabY;
 
@@ -290,6 +293,7 @@ final class ClockView extends View {
     void reloadWidgets() {
         widgets = Widget.load(prefs);
         selected = null;
+        history.clear();
         invalidate();
     }
 
@@ -307,6 +311,7 @@ final class ClockView extends View {
         if (on && locked()) return;
         state.editing = on;
         selected = null;
+        history.clear();
         state.guideX = state.guideY = -1;
         if (!on) Widget.save(prefs, widgets);
         restart();
@@ -350,8 +355,32 @@ final class ClockView extends View {
         replay();
     }
 
+    boolean canUndo() {
+        return !history.isEmpty();
+    }
+
+    void undo() {
+        if (history.isEmpty()) return;
+        String before = history.pop();
+        if (before.isEmpty()) prefs.edit().remove("layout").apply();
+        else prefs.edit().putString("layout", before).apply();
+        int index = widgets.indexOf(selected);
+        Widget was = selected;
+        widgets = Widget.load(prefs);
+        // Stay on the same widget where that still makes sense.
+        selected = index >= 0 && index < widgets.size() && widgets.get(index).type == was.type
+                ? widgets.get(index) : null;
+        invalidate();
+        if (listener != null) listener.onEdit();
+    }
+
     void widgetsChanged() {
+        String before = prefs.getString("layout", "");
         Widget.save(prefs, widgets);
+        if (!before.equals(prefs.getString("layout", ""))) {
+            history.push(before);
+            if (history.size() > 30) history.removeLast();
+        }
         invalidate();
         if (listener != null) listener.onEdit();
     }
@@ -449,11 +478,12 @@ final class ClockView extends View {
         state.totalBytes = c.getFilesDir().getTotalSpace();
         AlarmManager alarms = c.getSystemService(AlarmManager.class);
         AlarmManager.AlarmClockInfo next = alarms == null ? null : alarms.getNextAlarmClock();
-        // Only alarms within a day, otherwise the time alone is misleading.
         long until = next == null ? -1 : next.getTriggerTime() - System.currentTimeMillis();
         state.alarmIn = until > 86_400_000L ? -1 : until;
-        state.alarm = next == null || until > 86_400_000L
-                ? null : DateFormat.format(state.h24 ? "HH:mm" : "h:mm a", next.getTriggerTime()).toString();
+        // Past a day the time alone is misleading, so name the day too.
+        String time = state.h24 ? "HH:mm" : "h:mm a";
+        state.alarm = next == null ? null : DateFormat.format(
+                until > 86_400_000L ? "EEE " + time : time, next.getTriggerTime()).toString();
     }
 
     /** Charging figures for the widgets that show them. */
