@@ -69,6 +69,8 @@ public class Preview {
         s.eventDays = 12;
         s.focusLength = 25 * 60_000L;
         s.focusLeft = 18 * 60_000L;
+        s.freeBytes = 84_000_000_000L;
+        s.totalBytes = 128_000_000_000L;
         s.motion = true;
         s.millis = 4200;
         return s;
@@ -86,8 +88,9 @@ public class Preview {
      */
     static void dreamPreview(Face face, String dir) throws Exception {
         Face.State s = sample();
-        s.scene = Scenes.CITY;
-        s.theme = 9; // Sunset
+        s.scene = Scenes.PLAIN;
+        s.theme = 3; // Paper: white on black
+        s.motion = false; // flat digits, no shading
         s.widgets = Widget.layout(1); // just the clock
         Widget clock = s.widgets.get(0);
         clock.style = Widget.BUBBLE;
@@ -160,8 +163,8 @@ public class Preview {
                 Widget w = new Widget(type);
                 w.style = (type + shot) % Widget.STYLES.length;
                 w.color = type % 5;
-                w.x = 0.11f + 0.26f * ((type - 1) % 4);
-                w.y = type < 5 ? 0.2f : 0.78f;
+                w.x = 0.1f + 0.2f * ((type - 1) % 5);
+                w.y = 0.13f + 0.25f * ((type - 1) / 5);
                 s.widgets.add(w);
             }
             if (shot == 1) {

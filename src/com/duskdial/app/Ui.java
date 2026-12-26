@@ -256,6 +256,8 @@ final class Ui {
             state.fullIn = 38 * 60_000L;
             state.watts = 18.4f;
             state.celsius = 31;
+            state.freeBytes = 84_000_000_000L;
+            state.totalBytes = 128_000_000_000L;
             state.eventName = "Holiday";
             state.eventDays = 12;
             state.focusLeft = state.focusLength = 25 * 60_000L;

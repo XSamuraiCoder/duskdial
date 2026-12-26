@@ -2,6 +2,8 @@ package com.duskdial.app;
 
 import android.graphics.*;
 
+import java.time.LocalDate;
+import java.time.temporal.IsoFields;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.GregorianCalendar;
@@ -41,6 +43,8 @@ final class Face {
             new Theme("Ice", 0xFFE8F1F8, 0xFFC5D6E8, 0xFF1D3557, 0xFF14213D, 0xFF1D3557, 0xFF2F4B75, 0xFF456392),
     };
 
+    static final int PAPER = 3; // white on black: the theme until one is chosen
+
     private static final Theme NIGHT = new Theme("Night", 0xFF000000, 0xFF000000, 0xFF7A2218,
             0xFFA82E20, 0xFFA82E20, 0xFFA82E20, 0xFFA82E20);
 
@@ -60,6 +64,7 @@ final class Face {
         long fullIn = -1;           // milliseconds until the battery is full, or -1
         float watts = -1;           // power going into or out of the battery, or -1
         int celsius = Integer.MIN_VALUE; // battery temperature
+        long freeBytes = -1, totalBytes; // phone storage
         Bitmap photo;
         long focusLeft, focusLength;
         boolean focusRunning;
@@ -452,6 +457,38 @@ final class Face {
                 value = known ? s.celsius + "\u00B0" : "\u2013";
                 caption = "battery";
                 done = known ? Math.max(0, Math.min(1, s.celsius / 50f)) : 0;
+                break;
+            case Widget.YEAR:
+                done = now.get(Calendar.DAY_OF_YEAR) / (float) now.getActualMaximum(Calendar.DAY_OF_YEAR);
+                value = (int) (done * 100) + "%";
+                caption = "year";
+                break;
+            case Widget.DAY:
+                done = (now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE)) / 1440f;
+                value = (int) (done * 100) + "%";
+                caption = "day";
+                break;
+            case Widget.WEEK: {
+                int week = LocalDate.of(now.get(Calendar.YEAR), now.get(Calendar.MONTH) + 1,
+                        now.get(Calendar.DAY_OF_MONTH)).get(IsoFields.WEEK_OF_WEEK_BASED_YEAR);
+                value = String.valueOf(week);
+                caption = "week";
+                done = Math.min(1, week / 52f);
+                break;
+            }
+            case Widget.WEEKEND: {
+                int day = now.get(Calendar.DAY_OF_WEEK);
+                boolean here = day == Calendar.SATURDAY || day == Calendar.SUNDAY;
+                int away = here ? 0 : Calendar.SATURDAY - day;
+                value = here ? "now" : away + (away == 1 ? " day" : " days");
+                caption = "weekend";
+                done = here ? 1 : 1 - away / 5f;
+                break;
+            }
+            case Widget.STORAGE:
+                value = s.freeBytes < 0 ? "\u2013" : s.freeBytes / 1_000_000_000L + " GB";
+                caption = "free";
+                done = s.freeBytes < 0 ? 0 : s.freeBytes / (float) Math.max(1, s.totalBytes);
                 break;
             case Widget.DATE:
                 value = String.valueOf(now.get(Calendar.DAY_OF_MONTH));

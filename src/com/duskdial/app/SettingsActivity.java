@@ -4,6 +4,7 @@ import android.Manifest;
 import android.app.Activity;
 import android.content.pm.PackageManager;
 import android.content.ClipData;
+import android.content.ComponentName;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.ImageDecoder;
@@ -30,6 +31,9 @@ public class SettingsActivity extends Activity
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        // The 1.1.0 prototype could leave the screensaver switched off; put it back to normal.
+        getPackageManager().setComponentEnabledSetting(new ComponentName(this, ClockDream.class),
+                PackageManager.COMPONENT_ENABLED_STATE_DEFAULT, PackageManager.DONT_KILL_APP);
         getWindow().setStatusBarColor(Ui.BG);
         getWindow().setNavigationBarColor(Ui.BG);
         screen = new SettingsScreen(this, Prefs.get(this), ClockView.newFace(this), this);

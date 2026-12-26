@@ -277,7 +277,7 @@ final class ClockView extends View {
         // Up to 0.10 there were eleven; keep the choice where that screensaver still exists.
         int[] now = {Scenes.PLAIN, Scenes.COLORS, Scenes.PHOTOS, Scenes.RAIN, Scenes.CITY, Scenes.CITY,
                 Scenes.PLAIN, Scenes.PLAIN, Scenes.WAVES, Scenes.AQUARIUM, Scenes.PLAIN};
-        if (!p.contains("scene")) return Scenes.CITY;
+        if (!p.contains("scene")) return Scenes.PLAIN; // nothing chosen yet
         int old = p.getInt("scene", 0);
         return old >= 0 && old < now.length ? now[old] : Scenes.CITY;
     }
@@ -402,7 +402,7 @@ final class ClockView extends View {
         Context c = getContext();
         state.now = Calendar.getInstance();
         state.scene = scene(prefs);
-        state.theme = prefs.getInt("theme", 0);
+        state.theme = prefs.getInt("theme", Face.PAPER);
         // "night" is the red palette; dimming can also keep the theme's own colours.
         state.night = dimmed() && prefs.getInt("dimColor", 0) == 0;
         state.widgets = widgets;
@@ -445,6 +445,8 @@ final class ClockView extends View {
             state.charging = plugged(battery);
         }
         measure(c, battery);
+        state.freeBytes = c.getFilesDir().getUsableSpace();
+        state.totalBytes = c.getFilesDir().getTotalSpace();
         AlarmManager alarms = c.getSystemService(AlarmManager.class);
         AlarmManager.AlarmClockInfo next = alarms == null ? null : alarms.getNextAlarmClock();
         // Only alarms within a day, otherwise the time alone is misleading.
@@ -535,7 +537,7 @@ final class ClockView extends View {
     }
 
     void changeTheme(int theme) {
-        oldTheme = prefs.getInt("theme", 0);
+        oldTheme = prefs.getInt("theme", Face.PAPER);
         fadeStart = System.currentTimeMillis();
         prefs.edit().putInt("theme", theme).apply();
         invalidate();
@@ -606,7 +608,7 @@ final class ClockView extends View {
                 } else if (axis == 2 && !cancelled
                         && (Math.abs(dy) > getHeight() * 0.12f || Math.abs(vy) > 900)) {
                     int n = Face.THEMES.length;
-                    changeTheme((prefs.getInt("theme", 0) + (dy < 0 ? 1 : n - 1)) % n);
+                    changeTheme((prefs.getInt("theme", Face.PAPER) + (dy < 0 ? 1 : n - 1)) % n);
                     changed();
                 } else if (axis == 0 && !cancelled) {
                     tap(e.getX(), e.getY());

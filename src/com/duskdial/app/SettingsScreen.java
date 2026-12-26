@@ -61,7 +61,7 @@ final class SettingsScreen {
         c = context;
         prefs = preferences;
         this.actions = actions;
-        Ui.accentFrom(prefs.getInt("theme", 0));
+        Ui.accentFrom(prefs.getInt("theme", Face.PAPER));
 
         column = new LinearLayout(c);
         column.setOrientation(LinearLayout.VERTICAL);
@@ -113,7 +113,7 @@ final class SettingsScreen {
 
         column = pages[0];
         section("Screensaver");
-        scenes = Ui.scenes(c, face, prefs.getInt("theme", 0), i -> {
+        scenes = Ui.scenes(c, face, prefs.getInt("theme", Face.PAPER), i -> {
             set("saver", i);
             // Photos with nothing to show: go straight to picking some.
             if (i == Scenes.PHOTOS && Prefs.photos(c).length == 0) actions.choosePhoto();
@@ -136,7 +136,7 @@ final class SettingsScreen {
                 v -> chooseLayout());
 
         section("Add a widget");
-        add(column, Ui.gallery(c, face, prefs.getInt("theme", 0), actions::addWidget), 6);
+        add(column, Ui.gallery(c, face, prefs.getInt("theme", Face.PAPER), actions::addWidget), 6);
 
         column = pages[2];
         section("Power and charging");
@@ -276,7 +276,7 @@ final class SettingsScreen {
     }
 
     private void syncTheme() {
-        int theme = prefs.getInt("theme", 0) % Face.THEMES.length;
+        int theme = prefs.getInt("theme", Face.PAPER) % Face.THEMES.length;
         themes.select(theme);
         themeName.setText("THEME  \u00B7  " + Face.THEMES[theme].name);
         for (int i = 0; i < scenes.items.getChildCount(); i++) {

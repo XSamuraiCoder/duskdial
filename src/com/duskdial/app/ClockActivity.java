@@ -28,7 +28,7 @@ public class ClockActivity extends Activity implements ClockView.Listener {
         getWindow().getAttributes().layoutInDisplayCutoutMode =
                 WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
         prefs = Prefs.get(this);
-        Ui.accentFrom(prefs.getInt("theme", 0));
+        Ui.accentFrom(prefs.getInt("theme", Face.PAPER));
         // Stay visible when the phone locks, so waking it shows the clock without unlocking.
         setShowWhenLocked(prefs.getBoolean("overLock", true));
         Face face = ClockView.newFace(this);
@@ -45,7 +45,7 @@ public class ClockActivity extends Activity implements ClockView.Listener {
             }
         });
 
-        scenes = Ui.scenes(this, face, prefs.getInt("theme", 0), i -> {
+        scenes = Ui.scenes(this, face, prefs.getInt("theme", Face.PAPER), i -> {
             clock.changeScene(i);
             keep();
         });
@@ -220,7 +220,7 @@ public class ClockActivity extends Activity implements ClockView.Listener {
 
     private void addWidget() {
         Sheet sheet = new Sheet(this, "Add a widget");
-        sheet.add(Ui.gallery(this, ClockView.newFace(this), prefs.getInt("theme", 0), type -> {
+        sheet.add(Ui.gallery(this, ClockView.newFace(this), prefs.getInt("theme", Face.PAPER), type -> {
             sheet.close();
             clock.add(type);
         })).show();
@@ -258,7 +258,7 @@ public class ClockActivity extends Activity implements ClockView.Listener {
     }
 
     private void sync() {
-        int theme = prefs.getInt("theme", 0) % Face.THEMES.length;
+        int theme = prefs.getInt("theme", Face.PAPER) % Face.THEMES.length;
         scenes.select(ClockView.scene(prefs));
         ((Ui.Thumb) scenes.items.getChildAt(Scenes.PHOTOS)).setPhoto(Prefs.thumbnail(this));
         themes.select(theme);
