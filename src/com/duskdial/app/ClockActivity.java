@@ -17,7 +17,7 @@ public class ClockActivity extends Activity implements ClockView.Listener {
     private ClockView clock;
     private LinearLayout sheet;
     private Ui.Row scenes, themes;
-    private TextView hint;
+    private TextView hint, lockedNote;
     private LinearLayout tools;
     private FrameLayout root;
     private final Runnable hideSheet = () -> show(false);
@@ -28,6 +28,7 @@ public class ClockActivity extends Activity implements ClockView.Listener {
         getWindow().getAttributes().layoutInDisplayCutoutMode =
                 WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
         prefs = Prefs.get(this);
+        Ui.accentFrom(prefs.getInt("theme", 0));
         // Stay visible when the phone locks, so waking it shows the clock without unlocking.
         setShowWhenLocked(prefs.getBoolean("overLock", true));
         Face face = ClockView.newFace(this);
@@ -87,7 +88,7 @@ public class ClockActivity extends Activity implements ClockView.Listener {
 
         // Gestures are invisible, so say what they are the first couple of times.
         int seen = prefs.getInt("hints", 0);
-        if (seen < 2) {
+        if (seen < 2 && !clock.locked()) {
             prefs.edit().putInt("hints", seen + 1).apply();
             hint = Ui.text(this, "Swipe to change   \u2022   Tap for menu   \u2022   Hold to edit",
                     14, Ui.TEXT);
@@ -111,6 +112,15 @@ public class ClockActivity extends Activity implements ClockView.Listener {
         root.addView(tools, edge);
         setContentView(root);
         if (getIntent().getBooleanExtra("edit", false)) clock.edit(true);
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        // Coming back after the screen locked: put the menu and editor away.
+        if (clock.locked()) {
+            if (clock.editing()) clock.edit(false);
+            show(false);
+        }
     }
 
     @Override protected void onPause() {
@@ -207,7 +217,11 @@ public class ClockActivity extends Activity implements ClockView.Listener {
     }
 
     private void addWidget() {
-        Sheet.list(this, "Add widget", Widget.TYPES, -1, clock::add);
+        Sheet sheet = new Sheet(this, "Add a widget");
+        sheet.add(Ui.gallery(this, ClockView.newFace(this), prefs.getInt("theme", 0), type -> {
+            sheet.close();
+            clock.add(type);
+        })).show();
     }
 
     private void editNote(Widget widget) {
@@ -273,8 +287,31 @@ public class ClockActivity extends Activity implements ClockView.Listener {
         sheet.postDelayed(hideSheet, 6000);
     }
 
+    @Override public void onLocked() {
+        dropHint();
+        if (lockedNote != null) return; // already saying so
+        int pad = Ui.dp(this, 10);
+        TextView note = Ui.text(this, "Unlock your phone to customize", 14, Ui.TEXT);
+        note.setPadding(pad * 2, pad, pad * 2, pad);
+        note.setBackground(Ui.box(0xE6202028, Ui.dp(this, 24)));
+        FrameLayout.LayoutParams low = new FrameLayout.LayoutParams(-2, -2,
+                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        low.setMargins(pad, pad, pad, pad * 6);
+        lockedNote = note;
+        root.addView(note, low);
+        note.postDelayed(() -> {
+            root.removeView(note);
+            lockedNote = null;
+        }, 2500);
+    }
+
     @Override public void onTap() {
         dropHint();
+        if (clock.locked()) {
+            show(false);
+            onLocked();
+            return;
+        }
         show(sheet.getVisibility() != View.VISIBLE);
     }
 
@@ -285,6 +322,11 @@ public class ClockActivity extends Activity implements ClockView.Listener {
 
     @Override public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
+        // Locked while the menu or editor was open: put them away.
+        if (clock.locked()) {
+            if (clock.editing()) clock.edit(false);
+            show(false);
+        }
         if (focused) {
             getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
                     | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION

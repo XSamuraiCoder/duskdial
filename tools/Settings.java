@@ -85,13 +85,15 @@ final class Settings {
             @Override public void setScreensaver() { }
             @Override public void choosePhoto() { }
             @Override public void editWidgets() { }
+            @Override public void addWidget(int type) { }
+            @Override public void restyle() { }
             @Override public boolean floating() { return false; }
             @Override public void toggleFloating() { }
             @Override public String version() { return "0.8"; }
             @Override public boolean updatable() { return true; }
             @Override public void checkUpdate() { }
         });
-        int w = 1080, h = 5600;
+        int w = 1080, h = 2900;
         screen.root.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
         screen.root.layout(0, 0, w, h);
@@ -101,8 +103,16 @@ final class Settings {
         panel(Sheet.listSheet(themed, "Dim the clock", names, 1, i -> { }), dir + "/sheet-list.png");
         panel(Sheet.dateSheet(themed, java.time.LocalDate.of(2026, 12, 31), d -> { }),
                 dir + "/sheet-date.png");
-        try (FileOutputStream out = new FileOutputStream(dir + "/settings.png")) {
-            b.compress(Bitmap.CompressFormat.PNG, 100, out);
+        for (int tab = 0; tab < 4; tab++) {
+            screen.show(tab);
+            screen.root.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
+            screen.root.layout(0, 0, w, h);
+            b.eraseColor(0);
+            screen.root.draw(new Canvas(b));
+            try (FileOutputStream out = new FileOutputStream(dir + "/settings" + tab + ".png")) {
+                b.compress(Bitmap.CompressFormat.PNG, 100, out);
+            }
         }
     }
 }

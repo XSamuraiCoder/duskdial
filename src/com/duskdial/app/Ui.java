@@ -22,8 +22,18 @@ import android.widget.TextView;
 
 /** Shared look and widgets for the settings screen and the on-clock control sheet. */
 final class Ui {
-    static final int BG = 0xFF0C0C10, CARD = 0xFF17171E, TEXT = 0xFFF4F2F7, DIM = 0xFF9A97A6,
-            ACCENT = 0xFFB9A4FF;
+    static final int BG = 0xFF0C0C10, CARD = 0xFF17171E, TEXT = 0xFFF4F2F7, DIM = 0xFF9A97A6;
+    static int ACCENT = 0xFFB9A4FF;
+
+    /** Controls take their highlight from the theme, lightened if it is too dark to see. */
+    static void accentFrom(int theme) {
+        int color = Face.THEMES[theme % Face.THEMES.length].digits[1];
+        for (int i = 0; i < 4 && Color.luminance(color) < 0.3f; i++) {
+            color = Color.rgb((Color.red(color) + 255) / 2, (Color.green(color) + 255) / 2,
+                    (Color.blue(color) + 255) / 2);
+        }
+        ACCENT = color;
+    }
 
     static int dp(Context c, float v) {
         return Math.round(v * c.getResources().getDisplayMetrics().density);
@@ -91,7 +101,10 @@ final class Ui {
             state.motion = true;
             state.millis = 5000;
             // A small time on the ones that show a clock.
-            if (!Scenes.clockless(scene)) state.widgets = Widget.layout(1);
+            if (!Scenes.clockless(scene)) {
+                state.widgets = Widget.layout(1);
+                state.widgets.get(0).style = Widget.BUBBLE;
+            }
             setContentDescription(Scenes.NAMES[scene] + " screensaver");
             setFocusable(true);
         }
@@ -160,6 +173,7 @@ final class Ui {
         @Override protected void onDraw(Canvas c) {
             float cx = getWidth() / 2f, cy = getHeight() / 2f, r = cx - dp(getContext(), 7);
             paint.setStyle(Paint.Style.FILL);
+            paint.setColor(0xFF000000); // the ring below leaves it faint
             paint.setShader(new LinearGradient(cx - r, cy - r, cx + r, cy + r, theme.top, theme.bottom,
                     Shader.TileMode.CLAMP));
             c.drawCircle(cx, cy, r, paint);
@@ -220,6 +234,85 @@ final class Ui {
             row.add(t, i, pick);
         }
         return row;
+    }
+
+    /** One widget as it will look, with its name; for choosing what to add. */
+    static final class Tile extends View {
+        private final Face face;
+        private final Face.State state = new Face.State();
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final int type;
+
+        Tile(Context c, Face face, int type, int theme) {
+            super(c);
+            this.face = face;
+            this.type = type;
+            state.theme = theme;
+            state.now = new java.util.GregorianCalendar(2026, 11, 24, 9, 41, 0);
+            state.battery = 82;
+            state.charging = true;
+            state.alarm = "07:30";
+            state.alarmIn = 7 * 3_600_000L + 49 * 60_000L;
+            state.fullIn = 38 * 60_000L;
+            state.watts = 18.4f;
+            state.celsius = 31;
+            state.eventName = "Holiday";
+            state.eventDays = 12;
+            state.focusLeft = state.focusLength = 25 * 60_000L;
+            Widget w = Widget.fresh(type);
+            w.x = w.y = 0.5f;
+            w.scale = type == Widget.CLOCK ? 1 : type == Widget.CALENDAR ? 2.7f
+                    : type == Widget.PHOTO ? 2.8f : w.style == Widget.PILL ? 3.2f : w.style == Widget.RING
+                    ? 4.6f : 3.6f;
+            state.widgets.add(w);
+            setContentDescription("Add " + Widget.TYPES[type]);
+            setFocusable(true);
+        }
+
+        @Override protected void onMeasure(int w, int h) {
+            int width = MeasureSpec.getSize(w);
+            setMeasuredDimension(width, width * 220 / 360 + dp(getContext(), 24));
+        }
+
+        @Override protected void onDraw(Canvas c) {
+            float w = getWidth(), tall = w * 220 / 360, r = dp(getContext(), 18);
+            paint.setColor(0xFF000000);
+            c.drawRoundRect(0, 0, w, tall, r, r, paint);
+            c.save();
+            c.scale(w / 360, w / 360);
+            face.widgets(c, 360, 220, state);
+            c.restore();
+            paint.setColor(DIM);
+            paint.setTextAlign(Paint.Align.CENTER);
+            paint.setTextSize(dp(getContext(), 13));
+            c.drawText(Widget.TYPES[type], w / 2, getHeight() - dp(getContext(), 6), paint);
+        }
+    }
+
+    /** Every widget type as a two-column grid. */
+    static LinearLayout gallery(Context c, Face face, int theme, Pick pick) {
+        LinearLayout grid = new LinearLayout(c);
+        grid.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout row = null;
+        for (int i = 0; i < Widget.TYPES.length; i++) {
+            if (i % 2 == 0) {
+                row = new LinearLayout(c);
+                grid.addView(row);
+            }
+            final int type = i;
+            Tile tile = new Tile(c, face, type, theme);
+            tile.setOnClickListener(v -> pick.pick(type));
+            springy(tile);
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1);
+            p.setMargins(dp(c, 4), dp(c, 4), dp(c, 4), dp(c, 4));
+            row.addView(tile, p);
+        }
+        if (Widget.TYPES.length % 2 == 1) {
+            LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(0, 1, 1);
+            gap.setMargins(dp(c, 4), 0, dp(c, 4), 0);
+            row.addView(new View(c), gap);
+        }
+        return grid;
     }
 
     static Row themes(Context c, Pick pick) {

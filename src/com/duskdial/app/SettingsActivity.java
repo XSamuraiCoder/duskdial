@@ -35,7 +35,7 @@ public class SettingsActivity extends Activity
         screen = new SettingsScreen(this, Prefs.get(this), ClockView.newFace(this), this);
         setContentView(screen.root);
         if (state == null) screen.enter();
-        if (state == null && !askForOverlay() && updatable()) Updater.check(this, false);
+        if (state == null) asking = askForOverlay();
     }
 
     /** Once, explain and ask for permission to draw on top of other apps (the floating clock). */
@@ -71,9 +71,19 @@ public class SettingsActivity extends Activity
         Updater.check(this, true);
     }
 
+    /** Every time the app is opened or brought back, look for a newer version. */
+    @Override protected void onStart() {
+        super.onStart();
+        // Not on top of the first-run question.
+        if (updatable() && !asking) Updater.check(this, false);
+    }
+
     @Override protected void onResume() {
         super.onResume();
         screen.sync();
+        // Not on top of the first-run question.
+        if (updatable() && !asking) Updater.resume(this);
+        asking = false;
         if (waitingForPermission) {
             waitingForPermission = false;
             if (Settings.canDrawOverlays(this)) toggleFloating();
@@ -85,6 +95,7 @@ public class SettingsActivity extends Activity
     }
 
     @Override protected void onPause() {
+        Updater.pause(this);
         getSystemService(SensorManager.class).unregisterListener(this);
         super.onPause();
     }
@@ -99,7 +110,7 @@ public class SettingsActivity extends Activity
         startActivity(new Intent(this, ClockActivity.class));
     }
 
-    private boolean waitingForPermission;
+    private boolean waitingForPermission, asking;
 
     @Override public boolean floating() {
         return FloatingClock.running;
@@ -122,6 +133,24 @@ public class SettingsActivity extends Activity
 
     @Override public void editWidgets() {
         startActivity(new Intent(this, ClockActivity.class).putExtra("edit", true));
+    }
+
+    @Override public void addWidget(int type) {
+        List<Widget> widgets = Widget.load(Prefs.get(this));
+        if (widgets.size() >= Widget.MAX) {
+            Sheet.tell(this, "Widgets", "The screen is full. Remove one first.");
+            return;
+        }
+        Widget widget = Widget.fresh(type);
+        widget.y = widget.py = 0.5f + (widgets.size() % 4 - 1.5f) * 0.09f;
+        widgets.add(widget);
+        Widget.save(Prefs.get(this), widgets);
+        editWidgets(); // go and put it where it belongs
+    }
+
+    @Override public void restyle() {
+        screen = new SettingsScreen(this, Prefs.get(this), ClockView.newFace(this), this);
+        setContentView(screen.root);
     }
 
     @Override public void setScreensaver() {

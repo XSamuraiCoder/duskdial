@@ -6,7 +6,8 @@ A desk and night clock and screensaver for Android, where everything on screen i
 
 ## Features
 
-- **Widgets:** clock, date, battery, next alarm, countdown, city time, moon, focus timer and note.
+- **Widgets:** clock, date, battery, next alarm, countdown, city time, moon, focus timer, note, calendar, sleep left, time to full, charging power,
+  battery temperature and photo.
   Drag to move, pinch to resize, tap to change style and color.
 - **Clock styles:** Bubble, Tall, Flip, Pixel, Thin and Analog.
 - **Layouts:** Classic, Minimal, Desk, Bedside and Travel.
@@ -20,7 +21,8 @@ A desk and night clock and screensaver for Android, where everything on screen i
 ## Install
 
 Download `duskdial.apk` from [Releases](https://github.com/XSamuraiCoder/duskdial/releases/latest)
-and open it. The app checks that page once a day and offers newer versions.
+and open it. After that the app updates itself: it checks each time you open it, downloads a newer release,
+verifies it and asks Android to install it.
 
 In the clock: swipe sideways to change screensaver, up or down to change colors, tap for the menu,
 press and hold to edit widgets.

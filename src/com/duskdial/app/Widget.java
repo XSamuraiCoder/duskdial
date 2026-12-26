@@ -16,9 +16,12 @@ import java.util.List;
  */
 final class Widget {
     static final String[] TYPES = {"Clock", "Date", "Battery", "Next alarm", "Countdown", "City time",
-            "Moon", "Focus timer", "Note"};
+            "Moon", "Focus timer", "Note", "Calendar", "Sleep left", "Full in", "Charge power",
+            "Battery heat", "Photo"};
     static final int CLOCK = 0, DATE = 1, BATTERY = 2, ALARM = 3, COUNTDOWN = 4, CITY = 5, MOON = 6,
-            FOCUS = 7, NOTE = 8;
+            FOCUS = 7, NOTE = 8, CALENDAR = 9, SLEEP = 10, FULL = 11, WATTS = 12, HEAT = 13, PHOTO = 14;
+    static final String[] CALENDAR_STYLES = {"Card", "Open"};
+    static final String[] PHOTO_STYLES = {"Rounded", "Circle"};
     static final String[] CLOCK_STYLES = {"Bubble", "Tall", "Flip", "Pixel", "Thin", "Analog"};
     static final int BUBBLE = 0, TALL = 1, FLIP = 2, PIXEL = 3, THIN = 4, ANALOG = 5;
     static final String[] STYLES = {"Pill", "Ring", "Block", "Text"};
@@ -50,7 +53,17 @@ final class Widget {
     }
 
     String[] styles() {
-        return type == CLOCK ? CLOCK_STYLES : STYLES;
+        return type == CLOCK ? CLOCK_STYLES : type == CALENDAR ? CALENDAR_STYLES
+                : type == PHOTO ? PHOTO_STYLES : STYLES;
+    }
+
+    /** A new widget of this type, looking its best. */
+    static Widget fresh(int type) {
+        Widget w = new Widget(type);
+        if (type == DATE || type == CITY || type == COUNTDOWN || type == SLEEP || type == FULL) w.style = BLOCK;
+        if (type == BATTERY || type == MOON || type == WATTS || type == HEAT) w.style = RING;
+        if (type == CALENDAR || type == PHOTO) w.scale = 1.4f;
+        return w;
     }
 
     void resize(float factor) {

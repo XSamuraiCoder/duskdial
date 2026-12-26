@@ -28,6 +28,9 @@ final class SettingsScreen {
         void setScreensaver();
         void choosePhoto();
         void editWidgets();
+        void addWidget(int type);
+        /** The theme changed: build the screen again in its colours. */
+        void restyle();
         boolean floating();
         void toggleFloating();
         String version();
@@ -49,21 +52,26 @@ final class SettingsScreen {
     private final Ui.Row scenes, themes;
     private final TextView themeName;
     private LinearLayout column, card;
+    private static final String[] TABS = {"Look", "Widgets", "Power", "More"};
+    private final LinearLayout[] pages = new LinearLayout[TABS.length];
+    private final TextView[] tabs = new TextView[TABS.length];
+    static int tab; // stays put when the screen is rebuilt
 
     SettingsScreen(Context context, SharedPreferences preferences, Face face, Actions actions) {
         c = context;
         prefs = preferences;
         this.actions = actions;
+        Ui.accentFrom(prefs.getInt("theme", 0));
 
         column = new LinearLayout(c);
         column.setOrientation(LinearLayout.VERTICAL);
         column.setPadding(dp(20), dp(20), dp(20), dp(24));
         list = column;
 
-        TextView title = Ui.text(c, "Duskdial", 30, Ui.TEXT);
+        TextView title = Ui.text(c, "Duskdial", 34, Ui.TEXT);
         title.setTypeface(Typeface.create("sans-serif-black", Typeface.NORMAL));
         column.addView(title);
-        column.addView(Ui.text(c, "Your desk and night clock", 14, Ui.DIM));
+        column.addView(Ui.text(c, "Your desk and night clock", 14, Ui.ACCENT));
 
         // Live preview; tapping it starts the clock.
         preview = new ClockView(c, prefs, face, false);
@@ -84,6 +92,26 @@ final class SettingsScreen {
         frame.setOnClickListener(v -> actions.open());
         add(column, frame, 16);
 
+        LinearLayout bar0 = new LinearLayout(c);
+        bar0.setBackground(Ui.box(Ui.CARD, dp(26)));
+        bar0.setPadding(dp(4), dp(4), dp(4), dp(4));
+        for (int i = 0; i < TABS.length; i++) {
+            final int index = i;
+            tabs[i] = Ui.text(c, TABS[i], 15, Ui.DIM);
+            tabs[i].setGravity(Gravity.CENTER);
+            tabs[i].setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            tabs[i].setFocusable(true);
+            tabs[i].setOnClickListener(v -> show(index));
+            bar0.addView(tabs[i], new LinearLayout.LayoutParams(0, dp(44), 1));
+        }
+        add(list, bar0, 18);
+        for (int i = 0; i < TABS.length; i++) {
+            pages[i] = new LinearLayout(c);
+            pages[i].setOrientation(LinearLayout.VERTICAL);
+            add(list, pages[i], 0);
+        }
+
+        column = pages[0];
         section("Screensaver");
         scenes = Ui.scenes(c, face, prefs.getInt("theme", 0), i -> {
             set("saver", i);
@@ -95,17 +123,22 @@ final class SettingsScreen {
         themeName = section("Colors");
         themes = Ui.themes(c, i -> {
             set("theme", i);
-            syncTheme();
+            actions.restyle();
         });
         add(column, themes, 4);
 
-        section("Widgets");
+        column = pages[1];
+        section("Arrange");
         card();
         row("Arrange widgets", "Move, resize and restyle everything, the clock too",
                 v -> actions.editWidgets());
         row("Start from a layout", "Classic, Minimal, Desk, Bedside or Travel",
                 v -> chooseLayout());
 
+        section("Add a widget");
+        add(column, Ui.gallery(c, face, prefs.getInt("theme", 0), actions::addWidget), 6);
+
+        column = pages[2];
         section("Power and charging");
         card();
         toggle("Extreme charging", "Dim time only at minimum brightness, black after a minute",
@@ -131,6 +164,7 @@ final class SettingsScreen {
         nightTo = choose("Night ends", "nightTo", 7, HOURS, "%d:00");
         showDimRows();
 
+        column = pages[3];
         section("Display");
         card();
         toggle("24-hour time", null, "h24", Prefs.h24(c, prefs));
@@ -183,7 +217,7 @@ final class SettingsScreen {
         bar.addView(Ui.button(c, "Set as screensaver", true, v -> actions.setScreensaver()), second);
 
         ScrollView scroll = new ScrollView(c);
-        scroll.addView(column);
+        scroll.addView(list);
         LinearLayout page = new LinearLayout(c);
         page.setOrientation(LinearLayout.VERTICAL);
         page.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
@@ -202,6 +236,19 @@ final class SettingsScreen {
         outer.setFitsSystemWindows(true);
         root = outer;
         sync();
+        show(tab);
+    }
+
+    /** Switches tab. */
+    void show(int index) {
+        tab = index;
+        for (int i = 0; i < TABS.length; i++) {
+            boolean on = i == index;
+            pages[i].setVisibility(on ? View.VISIBLE : View.GONE);
+            tabs[i].setTextColor(on ? 0xFF121018 : Ui.DIM);
+            tabs[i].setBackground(on ? Ui.box(Ui.ACCENT, dp(22)) : null);
+            tabs[i].setSelected(on);
+        }
     }
 
     /** Sections float in one after another when the screen opens. */

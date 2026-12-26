@@ -4,8 +4,8 @@
 
 - Targets API 36, required for new apps and updates since 31 August 2026
   ([Google's page](https://support.google.com/googleplay/android-developer/answer/11926878)).
-- No self-updating: `PLAY=1 ./build.sh` removes the internet permission, which turns the update check
-  off. Play delivers updates itself.
+- No self-updating: `PLAY=1 ./build.sh` removes the internet and install-packages permissions, which
+  turns the updater off. Play does not allow apps to update themselves.
 - `BUNDLE=1` makes the `.aab` that Play requires.
 - The floating clock's foreground service states its special use.
 

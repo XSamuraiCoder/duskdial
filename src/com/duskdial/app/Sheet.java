@@ -96,7 +96,7 @@ final class Sheet {
         return this;
     }
 
-    private void close() {
+    void close() {
         if (dialog != null) dialog.dismiss();
     }
 
@@ -159,7 +159,7 @@ final class Sheet {
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setMinHeight(sheet.dp(52));
             row.setPadding(sheet.dp(18), 0, sheet.dp(18), 0);
-            Ui.press(row, on ? 0x33B9A4FF : 0xFF24242E, sheet.dp(16));
+            Ui.press(row, on ? (Ui.ACCENT & 0x00FFFFFF) | 0x33000000 : 0xFF24242E, sheet.dp(16));
             row.setSelected(on);
             row.setOnClickListener(v -> {
                 sheet.close();
@@ -188,7 +188,7 @@ final class Sheet {
         input.setSelection(input.length());
         input.setTextColor(Ui.TEXT);
         input.setHintTextColor(Ui.DIM);
-        input.setHighlightColor(0x55B9A4FF);
+        input.setHighlightColor((Ui.ACCENT & 0x00FFFFFF) | 0x55000000);
         input.setTextSize(17);
         input.setBackground(Ui.box(0xFF24242E, Ui.dp(c, 16)));
         input.setPadding(Ui.dp(c, 18), Ui.dp(c, 14), Ui.dp(c, 18), Ui.dp(c, 14));

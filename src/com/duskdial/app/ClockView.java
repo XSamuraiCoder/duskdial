@@ -4,6 +4,7 @@ import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
 import android.app.AlarmManager;
+import android.app.KeyguardManager;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -69,6 +70,8 @@ final class ClockView extends View {
         void onEdit();
         void onTap();
         void onChanged();
+        /** Someone tried to change something while the phone is locked. */
+        void onLocked();
     }
 
     private final SharedPreferences prefs;
@@ -113,7 +116,8 @@ final class ClockView extends View {
             velocity.recycle();
             velocity = null; // swallow the rest of this touch
             performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
-            edit(true);
+            if (!locked()) edit(true);
+            else if (listener != null) listener.onLocked();
         }
     };
 
@@ -273,7 +277,8 @@ final class ClockView extends View {
         // Up to 0.10 there were eleven; keep the choice where that screensaver still exists.
         int[] now = {Scenes.PLAIN, Scenes.COLORS, Scenes.PHOTOS, Scenes.RAIN, Scenes.CITY, Scenes.CITY,
                 Scenes.PLAIN, Scenes.PLAIN, Scenes.WAVES, Scenes.AQUARIUM, Scenes.PLAIN};
-        int old = p.getInt("scene", Scenes.CITY);
+        if (!p.contains("scene")) return Scenes.CITY;
+        int old = p.getInt("scene", 0);
         return old >= 0 && old < now.length ? now[old] : Scenes.CITY;
     }
 
@@ -288,11 +293,18 @@ final class ClockView extends View {
         invalidate();
     }
 
+    /** The clock can show over the lock screen; changing it there is not allowed. */
+    boolean locked() {
+        KeyguardManager keyguard = getContext().getSystemService(KeyguardManager.class);
+        return keyguard != null && keyguard.isKeyguardLocked();
+    }
+
     boolean editing() {
         return state.editing;
     }
 
     void edit(boolean on) {
+        if (on && locked()) return;
         state.editing = on;
         selected = null;
         state.guideX = state.guideY = -1;
@@ -311,9 +323,7 @@ final class ClockView extends View {
 
     void add(int type) {
         if (widgets.size() >= Widget.MAX) return;
-        Widget widget = new Widget(type);
-        if (type == Widget.DATE || type == Widget.CITY || type == Widget.COUNTDOWN) widget.style = Widget.BLOCK;
-        if (type == Widget.BATTERY || type == Widget.MOON) widget.style = Widget.RING;
+        Widget widget = Widget.fresh(type);
         // Step new ones apart so they don't land exactly on top of each other.
         widget.y = widget.py = 0.5f + (widgets.size() % 4 - 1.5f) * 0.09f;
         widgets.add(widget);
@@ -407,7 +417,7 @@ final class ClockView extends View {
         state.selected = selected;
         state.h24 = Prefs.h24(c, prefs);
         state.seconds = prefs.getBoolean("seconds", false);
-        if (state.scene == Scenes.PHOTOS) pickPhoto();
+        if (state.scene == Scenes.PHOTOS || has(Widget.PHOTO)) pickPhoto();
         state.eventName = prefs.getString("eventName", null);
         state.eventDays = prefs.getLong("eventDay", 0) - LocalDate.now().toEpochDay();
         state.eco = eco;
@@ -434,11 +444,32 @@ final class ClockView extends View {
                     / Math.max(1, battery.getIntExtra(BatteryManager.EXTRA_SCALE, 100));
             state.charging = plugged(battery);
         }
+        measure(c, battery);
         AlarmManager alarms = c.getSystemService(AlarmManager.class);
         AlarmManager.AlarmClockInfo next = alarms == null ? null : alarms.getNextAlarmClock();
         // Only alarms within a day, otherwise the time alone is misleading.
-        state.alarm = next == null || next.getTriggerTime() - System.currentTimeMillis() > 86_400_000L
+        long until = next == null ? -1 : next.getTriggerTime() - System.currentTimeMillis();
+        state.alarmIn = until > 86_400_000L ? -1 : until;
+        state.alarm = next == null || until > 86_400_000L
                 ? null : DateFormat.format(state.h24 ? "HH:mm" : "h:mm a", next.getTriggerTime()).toString();
+    }
+
+    /** Charging figures for the widgets that show them. */
+    private void measure(Context c, Intent battery) {
+        state.fullIn = -1;
+        state.watts = -1;
+        state.celsius = Integer.MIN_VALUE;
+        BatteryManager manager = c.getSystemService(BatteryManager.class);
+        if (battery == null || manager == null) return;
+        if (state.charging) state.fullIn = manager.computeChargeTimeRemaining();
+        int tenths = battery.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Integer.MIN_VALUE);
+        if (tenths != Integer.MIN_VALUE) state.celsius = Math.round(tenths / 10f);
+        // Microamps by the documentation; the sign differs between phones.
+        int current = manager.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW);
+        int millivolts = battery.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0);
+        if (current != Integer.MIN_VALUE && current != 0 && millivolts > 0) {
+            state.watts = Math.abs(current) / 1_000_000f * millivolts / 1000f;
+        }
     }
 
     @Override protected void onDraw(Canvas canvas) {
@@ -547,6 +578,12 @@ final class ClockView extends View {
                 if (axis == 0 && Math.max(Math.abs(dx), Math.abs(dy)) > slop) {
                     axis = Math.abs(dx) > Math.abs(dy) ? 1 : 2;
                     removeCallbacks(longPress);
+                    if (locked()) { // swipes change the screensaver and theme
+                        velocity.recycle();
+                        velocity = null;
+                        if (listener != null) listener.onLocked();
+                        return true;
+                    }
                 }
                 if (axis == 1) {
                     dragX = dx;

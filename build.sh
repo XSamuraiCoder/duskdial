@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds duskdial.apk, in Termux or with the Android SDK (ANDROID_HOME).
 # Termux needs: openjdk-17 aapt2 d8 apksigner
-#   PLAY=1    store build: no INTERNET permission, so no update check
+#   PLAY=1    store build: without the permissions the updater needs, so it is off
 #   BUNDLE=1  also make duskdial.aab; needs BUNDLETOOL=/path/to/bundletool.jar
 #   KEYSTORE, KEYSTORE_PASS  signing key (default debug.keystore / android)
 set -euo pipefail
@@ -22,7 +22,7 @@ KEYSTORE_PASS=${KEYSTORE_PASS:-android}
 rm -rf build && mkdir -p build/classes build/dex
 cp AndroidManifest.xml build/AndroidManifest.xml
 if [ "${PLAY:-}" = 1 ]; then
-    sed -i '/android.permission.INTERNET/d' build/AndroidManifest.xml
+    sed -i -e '/android.permission.INTERNET/d' -e '/android.permission.REQUEST_INSTALL_PACKAGES/d' build/AndroidManifest.xml
 fi
 aapt2 compile --dir res -o build/res.zip
 link=(aapt2 link -I "$RES" --manifest build/AndroidManifest.xml -A assets build/res.zip)

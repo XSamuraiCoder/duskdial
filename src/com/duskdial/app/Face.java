@@ -56,6 +56,10 @@ final class Face {
         float intro = 1;            // 0..1 while things make their entrance
         long millis;                // clock for moving things
         String alarm;               // next alarm, already formatted, or null
+        long alarmIn = -1;          // milliseconds until it, or -1
+        long fullIn = -1;           // milliseconds until the battery is full, or -1
+        float watts = -1;           // power going into or out of the battery, or -1
+        int celsius = Integer.MIN_VALUE; // battery temperature
         Bitmap photo;
         long focusLeft, focusLength;
         boolean focusRunning;
@@ -407,7 +411,48 @@ final class Face {
         float done = 1;
         int icon = NONE;
         Calendar now = s.now;
+        if (widget.type == Widget.CALENDAR) {
+            calendar(c, s, widget);
+            return;
+        }
+        if (widget.type == Widget.PHOTO) {
+            picture(c, s, widget);
+            return;
+        }
         switch (widget.type) {
+            case Widget.SLEEP:
+                if (s.alarmIn < 0) {
+                    value = "\u2013";
+                    caption = "no alarm set";
+                    done = 0;
+                } else {
+                    value = s.alarmIn / 3_600_000 + "h " + two((int) (s.alarmIn / 60_000 % 60)) + "m";
+                    caption = "sleep left";
+                    done = Math.min(1, s.alarmIn / (8 * 3_600_000f));
+                }
+                break;
+            case Widget.FULL:
+                if (s.fullIn < 0) {
+                    value = s.charging && s.battery >= 100 ? "Full" : "\u2013";
+                    caption = s.charging ? "full in" : "not charging";
+                } else {
+                    long minutes = (s.fullIn + 59_999) / 60_000;
+                    value = minutes >= 60 ? minutes / 60 + "h " + two((int) (minutes % 60)) + "m" : minutes + "m";
+                    caption = "full in";
+                }
+                done = Math.max(0, s.battery) / 100f;
+                break;
+            case Widget.WATTS:
+                value = s.watts < 0 ? "\u2013" : String.format(Locale.getDefault(), "%.1f W", s.watts);
+                caption = s.charging ? "charging at" : "using";
+                done = Math.min(1, Math.max(0, s.watts) / 30);
+                break;
+            case Widget.HEAT:
+                boolean known = s.celsius != Integer.MIN_VALUE;
+                value = known ? s.celsius + "\u00B0" : "\u2013";
+                caption = "battery";
+                done = known ? Math.max(0, Math.min(1, s.celsius / 50f)) : 0;
+                break;
             case Widget.DATE:
                 value = String.valueOf(now.get(Calendar.DAY_OF_MONTH));
                 caption = String.format(Locale.getDefault(), "%ta", now);
@@ -508,10 +553,70 @@ final class Face {
                 String text = widget.type == Widget.COUNTDOWN ? value + " \u00B7 " + caption
                         : widget.type == Widget.CITY || widget.type == Widget.DATE
                         || widget.type == Widget.MOON || widget.type == Widget.FOCUS
+                        || widget.type >= Widget.SLEEP
                         ? caption + " " + value : value;
                 pill(c, box, icon, text, cx, cy, k * 0.036f, color);
             }
         }
+    }
+
+    /** This month as a grid, weeks starting on Monday, with today marked. */
+    private void calendar(Canvas c, State s, Widget widget) {
+        boolean wide = w > h;
+        float k = u * widget.scale;
+        float cx = w * (wide ? widget.x : widget.px), cy = h * (wide ? widget.y : widget.py);
+        int color = widget.color == 0 ? theme.accent : theme.digits[(widget.color - 1) % 4];
+        float cell = k * 0.043f;
+        Calendar first = (Calendar) s.now.clone();
+        first.set(Calendar.DAY_OF_MONTH, 1);
+        int blanks = (first.get(Calendar.DAY_OF_WEEK) + 5) % 7;
+        int days = s.now.getActualMaximum(Calendar.DAY_OF_MONTH);
+        int weeks = (blanks + days + 6) / 7;
+        float halfW = cell * 3.9f, halfH = cell * (weeks + 2) / 2;
+        widget.bounds.set(cx - halfW, cy - halfH, cx + halfW, cy + halfH);
+        if (widget.style == 0) {
+            paint.setColor((color & 0x00FFFFFF) | 0x26000000);
+            c.drawRoundRect(widget.bounds, cell, cell, paint);
+        }
+        float top = cy - halfH + cell, left = cx - cell * 3;
+        label(c, String.format(Locale.getDefault(), "%tB", s.now), cx, top, cell * 0.7f, color, round,
+                halfW * 1.8f);
+        for (int day = 1; day <= days; day++) {
+            int slot = blanks + day - 1;
+            float x = left + slot % 7 * cell, y = top + cell * (slot / 7 + 1);
+            boolean today = day == s.now.get(Calendar.DAY_OF_MONTH);
+            if (today) {
+                paint.setColor(color);
+                c.drawCircle(x, y, cell * 0.48f, paint);
+            }
+            label(c, String.valueOf(day), x, y, cell * 0.52f, today ? theme.bottom | 0xFF000000 : color,
+                    medium, cell);
+        }
+    }
+
+    /** The chosen photo, cropped into a rounded square or a circle. */
+    private void picture(Canvas c, State s, Widget widget) {
+        boolean wide = w > h;
+        float half = u * widget.scale * 0.14f;
+        float cx = w * (wide ? widget.x : widget.px), cy = h * (wide ? widget.y : widget.py);
+        widget.bounds.set(cx - half, cy - half, cx + half, cy + half);
+        float radius = widget.style == 1 ? half : half * 0.22f;
+        if (s.photo == null || s.night) { // a bright picture has no place in a red night
+            paint.setColor((theme.accent & 0x00FFFFFF) | 0x26000000);
+            c.drawRoundRect(widget.bounds, radius, radius, paint);
+            label(c, "photo", cx, cy, half * 0.3f, theme.accent, medium, half * 1.6f);
+            return;
+        }
+        BitmapShader shader = new BitmapShader(s.photo, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+        float scale = 2 * half / Math.min(s.photo.getWidth(), s.photo.getHeight());
+        Matrix fit = new Matrix();
+        fit.setScale(scale, scale);
+        fit.postTranslate(cx - s.photo.getWidth() * scale / 2, cy - s.photo.getHeight() * scale / 2);
+        shader.setLocalMatrix(fit);
+        paint.setColor(0xFFFFFFFF);
+        paint.setShader(shader);
+        c.drawRoundRect(widget.bounds, radius, radius, paint);
+        paint.setShader(null);
     }
 
     private static final int NONE = 0, ALARM = 1, BOLT = 2;
