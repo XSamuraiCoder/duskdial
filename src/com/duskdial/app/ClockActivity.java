@@ -13,9 +13,12 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowManager;
+import android.view.animation.PathInterpolator;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+
+import java.io.IOException;
 
 /** Full-screen clock. Tap for a control sheet, swipe sideways for screensavers, up or down for colors. */
 public class ClockActivity extends Activity implements ClockView.Listener {
@@ -29,6 +32,7 @@ public class ClockActivity extends Activity implements ClockView.Listener {
     private TextView editButton;
     private String saved; // the arrangement as this window left it
     private FrameLayout root;
+    private Widget fontFor; // waiting for the user to pick a font file
     private final Runnable hideSheet = () -> show(false);
 
     @Override protected void onCreate(Bundle state) {
@@ -132,6 +136,31 @@ public class ClockActivity extends Activity implements ClockView.Listener {
         if (getIntent().getBooleanExtra("edit", false)) clock.edit(true);
     }
 
+    static void pickFont(Activity from) {
+        // File managers rarely know fonts by type, so anything may be picked and is checked after.
+        from.startActivityForResult(new Intent(Intent.ACTION_GET_CONTENT).setType("*/*")
+                .addCategory(Intent.CATEGORY_OPENABLE), FONT);
+    }
+
+    static final int FONT = 2;
+
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        if (request != FONT || result != RESULT_OK || data == null || data.getData() == null) return;
+        try {
+            String name = Fonts.add(this, data.getData());
+            if (fontFor != null && clock.widgets().contains(fontFor)) {
+                fontFor.face = name;
+                fontFor.setLook(Widget.FONT, 0);
+                clock.widgetsChanged();
+                saved = prefs.getString("layout", ""); // ours, so not to be loaded over what is being edited
+            }
+            onEdit();
+        } catch (IOException e) {
+            Sheet.tell(this, "Fonts", "That file could not be used. Pick a .ttf or .otf font.");
+        }
+        fontFor = null;
+    }
+
     @Override protected void onResume() {
         super.onResume();
         // Another window may have rearranged things; don't later save an old layout over it.
@@ -203,34 +232,51 @@ public class ClockActivity extends Activity implements ClockView.Listener {
                 clock.select(chosen);
             }
 
-            @Override public void style(int style) {
-                widget.style = style;
-                clock.widgetsChanged();
-            }
-
-            @Override public void color(int color) {
-                widget.color = color;
-                clock.widgetsChanged();
-            }
-
-            @Override public void size(float scale, boolean done) {
-                widget.scale = scale;
-                clock.hold(!done); // zooming while sliding would hide the change in size
+            @Override public void changed(boolean done) {
+                clock.hold(!done); // zooming while a slider moves would hide what it does
                 // Rebuilding the bar mid-drag would drop the slider from under the finger.
                 if (done) clock.widgetsChanged();
             }
 
-            @Override public void option(int index, int choice) {
-                widget.setOption(index, choice);
-                clock.widgetsChanged();
+            @Override public void replay() {
+                clock.replay(widget);
+            }
+
+            @Override public void page() {
+                onEdit();
             }
 
             @Override public void action(String name) {
                 widgetAction(widget, name);
             }
 
+            @Override public void addFont() {
+                fontFor = widget;
+                pickFont(ClockActivity.this);
+            }
+
             @Override public void front() {
                 clock.raiseSelected();
+            }
+
+            @Override public void back() {
+                clock.lowerSelected();
+            }
+
+            @Override public void copy() {
+                clock.copySelected();
+            }
+
+            @Override public void match() {
+                clock.matchOther();
+            }
+
+            @Override public void nudge(int right, int down) {
+                clock.nudge(right, down);
+            }
+
+            @Override public void center(boolean across) {
+                clock.center(across);
             }
 
             @Override public void remove() {
@@ -254,7 +300,13 @@ public class ClockActivity extends Activity implements ClockView.Listener {
                 if (getIntent().getBooleanExtra("edit", false)) finish();
             }
         });
-        tools.setVisibility(View.VISIBLE);
+        if (tools.getVisibility() != View.VISIBLE) { // slides in from its own edge
+            tools.setVisibility(View.VISIBLE);
+            tools.setTranslationX(wide ? place.width : 0);
+            tools.setTranslationY(wide ? 0 : place.height);
+            tools.animate().translationX(0).translationY(0).setDuration(380)
+                    .setInterpolator(new PathInterpolator(0.2f, 0.9f, 0.2f, 1));
+        }
     }
 
     private void widgetAction(Widget widget, String name) {
@@ -263,7 +315,16 @@ public class ClockActivity extends Activity implements ClockView.Listener {
                 editNote(widget);
                 break;
             case "Change city":
-                chooseCity(widget);
+                chooseCity(widget, 0);
+                break;
+            case "First city":
+                chooseCity(widget, 0);
+                break;
+            case "Second city":
+                chooseCity(widget, 1);
+                break;
+            case "Third city":
+                chooseCity(widget, 2);
                 break;
             case "Change event":
                 Sheet.event(this, prefs, clock::refresh);
@@ -322,15 +383,18 @@ public class ClockActivity extends Activity implements ClockView.Listener {
         });
     }
 
-    private void chooseCity(Widget widget) {
+    /** `place` is which of the widget's cities, for one that shows several. */
+    private void chooseCity(Widget widget, int place) {
+        String[] cities = widget.text.split("\\|");
         String[] names = new String[Widget.ZONES.length];
         int checked = -1;
         for (int i = 0; i < names.length; i++) {
             names[i] = Widget.ZONES[i].substring(Widget.ZONES[i].indexOf('/') + 1).replace('_', ' ');
-            if (Widget.ZONES[i].equals(widget.text)) checked = i;
+            if (Widget.ZONES[i].equals(cities[place])) checked = i;
         }
         Sheet.list(this, "City", names, checked, which -> {
-            widget.text = Widget.ZONES[which];
+            cities[place] = Widget.ZONES[which];
+            widget.text = String.join("|", cities);
             clock.widgetsChanged();
         });
     }

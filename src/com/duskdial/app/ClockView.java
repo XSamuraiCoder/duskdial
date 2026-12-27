@@ -91,6 +91,7 @@ final class ClockView extends View {
 
     private float downX, downY, dragX;
     private List<Widget> widgets;
+    private Widget introOnly;
     private Widget selected, previous; // previous: what was selected before this touch
     /** While editing, the view zooms so that the selected widget sits clear of the sidebar. */
     private float camX, camY, camScale = 1;
@@ -183,7 +184,7 @@ final class ClockView extends View {
         pinch = interactive ? new ScaleGestureDetector(c, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
             @Override public boolean onScale(ScaleGestureDetector detector) {
                 if (selected == null) return false;
-                selected.resize(detector.getScaleFactor());
+                selected.resize(getWidth() > getHeight(), detector.getScaleFactor());
                 invalidate();
                 return true;
             }
@@ -322,6 +323,7 @@ final class ClockView extends View {
     }
 
     static Face newFace(Context c) {
+        Fonts.open(c);
         Typeface round = new Typeface.Builder(c.getAssets(), "round.ttf")
                 .setFontVariationSettings("'wght' 700, 'wdth' 100").build();
         return new Face(round, Typeface.create("sans-serif-medium", Typeface.NORMAL));
@@ -389,6 +391,7 @@ final class ClockView extends View {
         widgets.add(widget);
         selected = widget;
         widgetsChanged();
+        replay(widget);
     }
 
     void removeSelected() {
@@ -400,6 +403,61 @@ final class ClockView extends View {
     /** Draws the selected widget over the others. */
     void raiseSelected() {
         if (widgets.remove(selected)) widgets.add(selected);
+        widgetsChanged();
+    }
+
+    /** Puts the selected widget behind the others. */
+    void lowerSelected() {
+        if (widgets.remove(selected)) widgets.add(0, selected);
+        widgetsChanged();
+    }
+
+    void copySelected() {
+        if (selected == null || widgets.size() >= Widget.MAX) return;
+        Widget copy = selected.copy();
+        copy.x = keepIn(copy.x + 0.05f);
+        copy.y = keepIn(copy.y + 0.08f);
+        copy.px = keepIn(copy.px + 0.08f);
+        copy.py = keepIn(copy.py + 0.05f);
+        widgets.add(copy);
+        selected = copy;
+        widgetsChanged();
+    }
+
+    private static float keepIn(float at) {
+        return Math.max(0.03f, Math.min(0.97f, at));
+    }
+
+    /** Moves the selected widget by a few pixels' worth, in the way the phone is held now. */
+    void nudge(int right, int down) {
+        if (selected == null) return;
+        boolean wide = getWidth() > getHeight();
+        float step = Ui.dp(getContext(), 4);
+        float dx = right * step / Math.max(1, getWidth()), dy = down * step / Math.max(1, getHeight());
+        if (wide) {
+            selected.x = keepIn(selected.x + dx);
+            selected.y = keepIn(selected.y + dy);
+        } else {
+            selected.px = keepIn(selected.px + dx);
+            selected.py = keepIn(selected.py + dy);
+        }
+        widgetsChanged();
+    }
+
+    /** The other way of holding the phone takes this one's place, size and turn. */
+    void matchOther() {
+        if (selected == null) return;
+        selected.matchOther(getWidth() > getHeight());
+        widgetsChanged();
+    }
+
+    void center(boolean across) {
+        if (selected == null) return;
+        boolean wide = getWidth() > getHeight();
+        if (wide && across) selected.x = 0.5f;
+        else if (wide) selected.y = 0.5f;
+        else if (across) selected.px = 0.5f;
+        else selected.py = 0.5f;
         widgetsChanged();
     }
 
@@ -542,6 +600,12 @@ final class ClockView extends View {
 
     /** Plays the entrance animation again. */
     void replay() {
+        replay(null);
+    }
+
+    /** The entrance of one widget, or of all of them. */
+    void replay(Widget only) {
+        introOnly = only;
         introStart = SystemClock.uptimeMillis();
         invalidate();
     }
@@ -568,12 +632,22 @@ final class ClockView extends View {
         state.eventName = prefs.getString("eventName", null);
         state.eventDays = prefs.getLong("eventDay", 0) - LocalDate.now().toEpochDay();
         state.eco = eco;
-        state.animate = !eco;
+        state.strength = prefs.getInt("anim", 2);
+        state.arrive = prefs.getBoolean("animArrive", true);
+        state.change = prefs.getBoolean("animMinute", true);
+        state.speed = prefs.getInt("animSpeed", 100) / 100f;
+        state.font = prefs.getString("font", "");
+        state.sceneSpeed = prefs.getInt("sceneSpeed", 100) / 100f;
+        state.backdrop = prefs.getInt("backdrop", 100) / 100f;
+        state.shine = prefs.getBoolean("shine", true);
+        state.wander = prefs.getBoolean("wander", true);
+        state.animate = !eco || prefs.getBoolean("animSaving", false) && !extreme;
         if (eco) state.seconds = false;
         state.millis = SystemClock.uptimeMillis();
         state.motion = !eco && !dimmed() && !state.editing && prefs.getBoolean("motion", true);
         // Only a view on screen animates; the off-screen preview tool draws the finished frame.
-        state.intro = eco || !attached ? 1 : Math.min(1, (state.millis - introStart) / 800f);
+        state.intro = !state.animate || !attached ? 1 : Math.min(1, (state.millis - introStart) * state.speed / 1100f);
+        state.introOnly = introOnly;
 
         state.focusLeft = Pomodoro.left(prefs); // first: may advance the step
         state.focusLength = Pomodoro.length(prefs);
@@ -684,16 +758,27 @@ final class ClockView extends View {
             }
         }
 
-        boolean rolling = state.animate && state.now.get(Calendar.SECOND) == 0
-                && state.now.get(Calendar.MILLISECOND) < 500;
+        boolean rolling = state.animate && Face.intoMinute(state.now) < Face.rollMs(state);
         if (fade < 1 || rolling || state.intro < 1) {
             postInvalidateOnAnimation();
         } else if (state.motion && !state.night) {
             long delay = Scenes.frameDelay(state.scene);
             // One pending frame at a time, or every extra redraw would start another chain of them.
             removeCallbacks(frame);
-            postDelayed(frame, delay > 0 ? delay : 50);
+            if (delay > 0) postDelayed(frame, delay);
+            else if (restless()) postDelayed(frame, 50);
         }
+    }
+
+    /** Whether a clock moves between ticks, over a screensaver that does not. */
+    private boolean restless() {
+        for (Widget w : state.widgets) {
+            if (w.type == Widget.CLOCK && (w.style == Widget.FLOAT || w.option(3) == 1 && w.applies(3)
+                    || w.style == Widget.ANALOG && (w.option(1) == 1 || w.option(1) == 0 && state.seconds))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private final Runnable frame = this::invalidate;
@@ -830,9 +915,17 @@ final class ClockView extends View {
 
     private Widget at(float x, float y, float pad) {
         for (int i = widgets.size() - 1; i >= 0; i--) { // topmost first
-            RectF b = widgets.get(i).bounds;
-            if (!b.isEmpty() && x > b.left - pad && x < b.right + pad && y > b.top - pad
-                    && y < b.bottom + pad) return widgets.get(i);
+            Widget w = widgets.get(i);
+            RectF b = w.bounds;
+            boolean wide = getWidth() > getHeight();
+            // Turn the touch back the way the widget was turned, about the same point.
+            float cx = getWidth() * (wide ? w.x : w.px), cy = getHeight() * (wide ? w.y : w.py);
+            double angle = Math.toRadians(-w.turn(wide));
+            float dx = x - cx, dy = y - cy;
+            float tx = cx + (float) (dx * Math.cos(angle) - dy * Math.sin(angle));
+            float ty = cy + (float) (dx * Math.sin(angle) + dy * Math.cos(angle));
+            if (!b.isEmpty() && tx > b.left - pad && tx < b.right + pad && ty > b.top - pad
+                    && ty < b.bottom + pad) return w;
         }
         return null;
     }

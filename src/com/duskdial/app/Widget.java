@@ -18,20 +18,26 @@ final class Widget {
     static final String[] TYPES = {"Clock", "Date", "Battery", "Next alarm", "Countdown", "City time",
             "Moon", "Focus timer", "Note", "Calendar", "Sleep left", "Full in", "Charge power",
             "Battery heat", "Photo",
-            "Year gone", "Day gone", "Week number", "Weekend", "Free space"};
+            "Year gone", "Day gone", "Week number", "Weekend", "Free space", "Big date", "Week strip",
+            "City dial", "Year in dots", "Month gone", "Greeting", "Battery bar", "World clocks", "New year"};
     static final int CLOCK = 0, DATE = 1, BATTERY = 2, ALARM = 3, COUNTDOWN = 4, CITY = 5, MOON = 6,
             FOCUS = 7, NOTE = 8, CALENDAR = 9, SLEEP = 10, FULL = 11, WATTS = 12, HEAT = 13, PHOTO = 14,
-            YEAR = 15, DAY = 16, WEEK = 17, WEEKEND = 18, STORAGE = 19;
+            YEAR = 15, DAY = 16, WEEK = 17, WEEKEND = 18, STORAGE = 19,
+            BIG_DATE = 20, STRIP = 21, DIAL = 22, DOTS = 23, MONTH = 24, GREETING = 25, BAR = 26,
+            WORLD = 27, NEW_YEAR = 28;
     static final String[] CALENDAR_STYLES = {"Card", "Open"};
     static final String[] PHOTO_STYLES = {"Rounded", "Circle"};
-    static final String[] CLOCK_STYLES = {"Bubble", "Tall", "Flip", "Pixel", "Thin", "Analog"};
-    static final int BUBBLE = 0, TALL = 1, FLIP = 2, PIXEL = 3, THIN = 4, ANALOG = 5;
+    static final String[] CLOCK_STYLES = {"Bubble", "Tall", "Flip", "Pixel", "Thin", "Analog",
+            "Float", "Solar", "Rings", "Words", "Dots"};
+    static final int BUBBLE = 0, TALL = 1, FLIP = 2, PIXEL = 3, THIN = 4, ANALOG = 5, FLOAT = 6,
+            SOLAR = 7, RINGS = 8, WORDS = 9, MATRIX = 10;
     static final String[] STYLES = {"Pill", "Ring", "Block", "Text"};
     static final int PILL = 0, RING = 1, BLOCK = 2, TEXT = 3;
     static final String[] COLORS = {"Auto color", "Color 1", "Color 2", "Color 3", "Color 4"};
-    static final String[] LAYOUTS = {"Classic", "Minimal", "Desk", "Bedside", "Travel"};
+    static final String[] LAYOUTS = {"Classic", "Minimal", "Desk", "Bedside", "Travel",
+            "Float", "World", "Dashboard"};
     static final float MIN_SCALE = 0.3f, MAX_SCALE = 3f;
-    static final int MAX = 12;
+    static final int MAX = 20;
 
     static final String[] ZONES = {
             "Pacific/Honolulu", "America/Anchorage", "America/Los_Angeles", "America/Denver",
@@ -41,17 +47,24 @@ final class Widget {
             "Asia/Hong_Kong", "Asia/Tokyo", "Australia/Sydney", "Pacific/Auckland"};
 
     int type, style, color;
-    float scale = 1;
+    float scale = 1, pscale = 1; // landscape, portrait
     float x = 0.5f, y = 0.5f;   // landscape
     float px = 0.5f, py = 0.5f; // portrait
     String text = "";           // note text, or a city's time zone
     int opt;                    // this widget's own settings, three bits each; 0 is the default
+    int look;                   // settings every widget has; see FONT and the rest
+    int tint;                   // a colour of its own, or 0 for the theme's
+    float turn, pturn;          // degrees: landscape, portrait
+    float opacity = 1;
+    String face = "";           // a font the user added, which goes before the FONT chosen in `look`
     final RectF bounds = new RectF(); // where it was last drawn
 
     Widget(int type) {
         this.type = type;
         if (type == NOTE) text = "Hello";
         if (type == CITY) text = "Europe/London";
+        if (type == DIAL) text = "Asia/Tokyo";
+        if (type == WORLD) text = "America/New_York|Europe/London|Asia/Tokyo";
         if (type == FOCUS) style = RING;
     }
 
@@ -60,7 +73,9 @@ final class Widget {
         String[] label = {"Label", "Shown", "Hidden"};
         String[] time = {"Time", "Auto", "12-hour", "24-hour"};
         switch (type) {
-            case CLOCK: return new String[][] {time, {"Seconds", "Auto", "Show", "Hide"}};
+            case CLOCK: return new String[][] {time, {"Seconds", "Auto", "Show", "Hide"},
+                    {"Hour", "09:41", "9:41"}, {"Colon", "Still", "Breathing", "Blinking", "Hidden"},
+                    {"Digits", "Tilted", "Straight"}};
             case DATE: return new String[][] {{"Label", "Weekday", "Month", "Hidden"}};
             case CITY: return new String[][] {time, label};
             case CALENDAR: return new String[][] {{"Week starts", "Monday", "Sunday"}};
@@ -69,10 +84,117 @@ final class Widget {
             case DAY: return new String[][] {{"Count", "Passed", "Left"}, label};
             case STORAGE: return new String[][] {{"Count", "Free", "Used"}, label};
             case MOON: return new String[][] {{"Value", "Percent", "Phase"}, label};
+            case WORLD: return new String[][] {time};
+            case STRIP: return new String[][] {{"Week starts", "Monday", "Sunday"}};
+            case BIG_DATE:
+            case DIAL:
+            case DOTS:
+            case BAR:
             case NOTE:
             case PHOTO: return new String[0][];
             default: return new String[][] {label};
         }
+    }
+
+    /** Whether a setting does anything in the style this widget has now. */
+    boolean applies(int i) {
+        if (type != CLOCK) return true;
+        int now = style % CLOCK_STYLES.length;
+        switch (i) {
+            case 0:
+            case 2: return now != ANALOG && now != WORDS;
+            case 1: return now != SOLAR && now != WORDS;
+            case 3: return now == BUBBLE || now == TALL || now == PIXEL || now == THIN
+                    || now == MATRIX;
+            default: return now == BUBBLE;
+        }
+    }
+
+    // Settings every widget has, kept in `look`, three bits each like `opt`.
+    static final int FONT = 0, FILL = 1, ENTER = 2, CHANGE = 3, SHOW = 4;
+    static final String[] SHOWS = {"Always", "Landscape", "Portrait"};
+    static final String[] FONTS = {"Auto", "Rounded", "Plain", "Light", "Narrow", "Serif", "Mono"};
+    static final String[] FILLS = {"Soft", "None", "Solid"};
+    /** How a widget arrives, and how a clock changes its minute. Auto follows the app's setting. */
+    static final int AUTO = 0, NONE = 1, FADE = 2, SLIDE = 3, ZOOM = 4, OWN = 5, SPRING = 6,
+            GLIDE = 7;
+    static final String[] MOVES = {"Auto", "None", "Fade", "Slide", "Zoom", "Full", "Spring", "Glide"};
+
+    int look(int i) {
+        return look >> i * 3 & 7;
+    }
+
+    void setLook(int i, int choice) {
+        look = look & ~(7 << i * 3) | choice << i * 3;
+    }
+
+    /** Drawn in a way of its own, rather than as a pill, ring, block or text. */
+    boolean special() {
+        return type == CALENDAR || type == BIG_DATE || type == STRIP || type == DIAL || type == DOTS
+                || type == BAR || type == WORLD;
+    }
+
+    /** Left out when the phone is held the other way. */
+    boolean shown(boolean wide) {
+        return look(SHOW) == 0 || look(SHOW) == (wide ? 1 : 2);
+    }
+
+    // Place, size and turn are kept separately for each way of holding the phone.
+    float size(boolean wide) {
+        return wide ? scale : pscale;
+    }
+
+    void setSize(boolean wide, float to) {
+        to = Math.max(MIN_SCALE, Math.min(MAX_SCALE, to));
+        if (wide) scale = to;
+        else pscale = to;
+    }
+
+    float turn(boolean wide) {
+        return wide ? turn : pturn;
+    }
+
+    void setTurn(boolean wide, float to) {
+        if (wide) turn = to;
+        else pturn = to;
+    }
+
+    /** Makes the other way of holding the phone match this one. */
+    void matchOther(boolean wide) {
+        if (wide) {
+            px = x;
+            py = y;
+            pscale = scale;
+            pturn = turn;
+        } else {
+            x = px;
+            y = py;
+            scale = pscale;
+            turn = pturn;
+        }
+    }
+
+    boolean hasFont() {
+        return type == CLOCK ? style != PIXEL && style != ANALOG && style != MATRIX : type != PHOTO;
+    }
+
+    boolean hasFill() {
+        return type != CLOCK && !special() && type != PHOTO && (style == PILL || style == BLOCK);
+    }
+
+    Widget copy() {
+        Widget w = at(type, style, scale, x, y, px, py);
+        w.color = color;
+        w.tint = tint;
+        w.text = text;
+        w.opt = opt;
+        w.look = look;
+        w.turn = turn;
+        w.pturn = pturn;
+        w.pscale = pscale;
+        w.opacity = opacity;
+        w.face = face;
+        return w;
     }
 
     int option(int i) {
@@ -84,7 +206,7 @@ final class Widget {
     }
 
     String[] styles() {
-        return type == CLOCK ? CLOCK_STYLES : type == CALENDAR ? CALENDAR_STYLES
+        return type == CLOCK ? CLOCK_STYLES : special() ? CALENDAR_STYLES
                 : type == PHOTO ? PHOTO_STYLES : STYLES;
     }
 
@@ -94,19 +216,21 @@ final class Widget {
         if (type == DATE || type == CITY || type == COUNTDOWN || type == SLEEP || type == FULL
                 || type == WEEK || type == WEEKEND) w.style = BLOCK;
         if (type == BATTERY || type == MOON || type == WATTS || type == HEAT
-                || type == YEAR || type == DAY || type == STORAGE) w.style = RING;
-        if (type == CALENDAR || type == PHOTO) w.scale = 1.4f;
+                || type == YEAR || type == DAY || type == STORAGE || type == MONTH
+                || type == NEW_YEAR) w.style = RING;
+        if (type == GREETING) w.style = TEXT;
+        if (type == CALENDAR || type == PHOTO) w.scale = w.pscale = 1.4f;
         return w;
     }
 
-    void resize(float factor) {
-        scale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, scale * factor));
+    void resize(boolean wide, float factor) {
+        setSize(wide, size(wide) * factor);
     }
 
     private static Widget at(int type, int style, float scale, float x, float y, float px, float py) {
         Widget w = new Widget(type);
         w.style = style;
-        w.scale = scale;
+        w.scale = w.pscale = scale;
         w.x = x;
         w.y = y;
         w.px = px;
@@ -138,6 +262,20 @@ final class Widget {
                 tokyo.text = "Asia/Tokyo";
                 l.add(tokyo);
                 break;
+            case 5: // Float
+                l.add(at(CLOCK, FLOAT, 1, .5f, .44f, .5f, .45f));
+                l.add(at(STRIP, 1, 1, .5f, .89f, .5f, .88f));
+                break;
+            case 6: // World
+                l.add(at(CLOCK, SOLAR, 1, .27f, .5f, .5f, .3f));
+                l.add(at(WORLD, 0, 1.6f, .72f, .5f, .5f, .74f));
+                break;
+            case 7: // Dashboard
+                l.add(at(CLOCK, TALL, .5f, .29f, .27f, .5f, .2f));
+                l.add(at(BIG_DATE, 0, 1.1f, .16f, .74f, .27f, .49f));
+                l.add(at(DIAL, 0, 1.2f, .41f, .74f, .73f, .49f));
+                l.add(at(CALENDAR, 0, 2, .78f, .5f, .5f, .79f));
+                break;
             default: // Classic
                 l.add(at(CLOCK, BUBBLE, 1, .5f, .5f, .5f, .48f));
                 l.add(at(ALARM, PILL, 1, .17f, .08f, .24f, .05f));
@@ -161,6 +299,14 @@ final class Widget {
                 w.color = o.getInt("color");
                 w.text = o.optString("text", "");
                 w.opt = o.optInt("opt", 0);
+                w.look = o.optInt("look", 0);
+                w.tint = o.optInt("tint", 0);
+                w.face = o.optString("face", "");
+                w.turn = (float) o.optDouble("turn", 0);
+                // Up to 1.5.0 one size served both ways.
+                w.pscale = (float) o.optDouble("pscale", w.scale);
+                w.pturn = (float) o.optDouble("pturn", w.turn);
+                w.opacity = (float) o.optDouble("opacity", 1);
                 list.add(w);
             }
         } catch (JSONException e) {
@@ -175,7 +321,9 @@ final class Widget {
             for (Widget w : list) {
                 a.put(new JSONObject().put("type", w.type).put("style", w.style).put("scale", w.scale)
                         .put("color", w.color).put("opt", w.opt).put("text", w.text).put("x", w.x).put("y", w.y)
-                        .put("px", w.px).put("py", w.py));
+                        .put("px", w.px).put("py", w.py).put("look", w.look).put("tint", w.tint).put("face", w.face)
+                        .put("turn", w.turn).put("opacity", w.opacity)
+                        .put("pscale", w.pscale).put("pturn", w.pturn));
             }
         } catch (JSONException e) {
             return; // only possible for NaN, which dragging cannot produce

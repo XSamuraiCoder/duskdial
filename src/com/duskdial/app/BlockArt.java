@@ -39,6 +39,7 @@ final class BlockArt {
 
     private void draw(int type, float done, boolean flag, Calendar now) {
         switch (type) {
+            case Widget.MONTH:
             case Widget.DATE: // a tear-off calendar page
                 faint();
                 round(-.75f, -.7f, .75f, .85f, .18f);
@@ -188,6 +189,21 @@ final class BlockArt {
                 }
                 break;
             }
+            case Widget.NEW_YEAR: // fireworks, the last one bursting as the day comes near
+                solid();
+                for (int i = 0; i < 8; i++) {
+                    double a = Math.PI * i / 4;
+                    float dx = (float) Math.cos(a), dy = (float) Math.sin(a);
+                    line(-.25f + dx * .2f, -.25f + dy * .2f, -.25f + dx * .55f, -.25f + dy * .55f, .09f);
+                }
+                faint();
+                line(-.25f, .15f, -.1f, .9f, .08f);
+                star(.6f, .1f, .26f);
+                line(.6f, .45f, .4f, .9f, .08f);
+                solid();
+                star(.55f, -.7f, .16f);
+                break;
+            case Widget.GREETING:
             case Widget.DAY: { // the sun crossing the sky, then the moon
                 boolean up = done >= .25f && done < .75f;
                 float along = up ? (done - .25f) * 2 : ((done + .25f) % 1) * 2;

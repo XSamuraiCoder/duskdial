@@ -136,7 +136,7 @@ public class Preview {
             } else if (style < Widget.CLOCK_STYLES.length) {
                 s.widgets = Widget.layout(1);
                 s.widgets.get(0).style = style;
-                s.seconds = style == Widget.ANALOG || style == Widget.FLIP;
+                s.seconds = style == Widget.ANALOG || style == Widget.FLIP || style == Widget.RINGS;
             } else {
                 s.widgets = Widget.layout(0);
                 s.eco = style == Widget.CLOCK_STYLES.length;
@@ -163,8 +163,10 @@ public class Preview {
                 Widget w = new Widget(type);
                 w.style = (type + shot) % Widget.STYLES.length;
                 w.color = type % 5;
-                w.x = 0.1f + 0.2f * ((type - 1) % 5);
-                w.y = 0.13f + 0.25f * ((type - 1) / 5);
+                w.scale = w.pscale = 0.75f;
+                w.style %= w.styles().length;
+                w.x = 0.08f + 0.14f * ((type - 1) % 7);
+                w.y = 0.13f + 0.25f * ((type - 1) / 7);
                 s.widgets.add(w);
             }
             if (shot == 1) {

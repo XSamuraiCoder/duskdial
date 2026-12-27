@@ -17,6 +17,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import java.util.Arrays;
 import java.util.function.Consumer;
 import java.util.function.IntFunction;
 import java.util.function.Supplier;
@@ -27,6 +28,7 @@ final class SettingsScreen {
         void open();
         void setScreensaver();
         void choosePhoto();
+        void addFont();
         void editWidgets();
         void addWidget(int type);
         /** The theme changed: build the screen again in its colours. */
@@ -140,14 +142,39 @@ final class SettingsScreen {
         card();
         toggle("24-hour time", null, "h24", Prefs.h24(c, prefs), this::showHours);
         toggle("Seconds", null, "seconds", false);
+        toggle("Shine on digits", "Lit from above; needs Motion", "shine", true);
+        toggle("Drift", "Move everything a little each minute, to spare the screen", "wander", true);
+
+        section("Font");
+        card();
+        fontRow = value("Font for everything", this::fontName, this::chooseFont);
+        row("Add a font", "Any .ttf or .otf file on this phone", v -> actions.addFont());
+        row("Remove a font", "Only ones you added", v -> removeFont());
+
+        section("Animation");
+        card();
+        option("Animations", "anim", 2, new String[] {"None", "Soft fades", "Smooth springs", "Full, different for every style"},
+                preview::replay);
+        toggle("When the clock appears", null, "animArrive", true, preview::replay);
+        toggle("When the minute changes", null, "animMinute", true);
+        toggle("Also while saving power", "Uses a little more battery", "animSaving", false);
+        slider("Speed", "animSpeed", 100, new int[] {50, 75, 100, 125, 150, 200}, n -> n + "%",
+                preview::replay);
+
+        section("Background");
+        card();
         toggle("Motion", "Moving screensavers and shading; uses more battery", "motion", true);
+        slider("Background speed", "sceneSpeed", 100, new int[] {25, 50, 75, 100, 150, 200}, n -> n + "%",
+                null);
+        slider("Background brightness", "backdrop", 100, new int[] {20, 30, 40, 50, 60, 70, 80, 90, 100},
+                n -> n + "%", null);
 
         column = pages[1];
         section("Arrange");
         card();
         row("Arrange widgets", "Move, resize and restyle everything, the clock too",
                 v -> actions.editWidgets());
-        row("Start from a layout", "Classic, Minimal, Desk, Bedside or Travel",
+        row("Start from a layout", "Classic, Desk, Bedside, Float, World, Dashboard and more",
                 v -> chooseLayout());
 
         section("Add a widget");
@@ -274,7 +301,49 @@ final class SettingsScreen {
     }
 
     /** Re-reads preferences, which may have been changed by swiping on the clock. */
+    private LinearLayout fontRow;
+
+    private void showFont() {
+        ((TextView) ((LinearLayout) fontRow.getChildAt(0)).getChildAt(1)).setText(fontName());
+    }
+
+    private String fontName() {
+        String font = prefs.getString("font", "");
+        if (font.startsWith("#")) return Widget.FONTS[font.charAt(1) - '0'];
+        return Fonts.get(font) == null ? "Auto, each style its own" : font;
+    }
+
+    /** Widgets with a font of their own keep it. */
+    private void chooseFont(Runnable done) {
+        String[] own = Fonts.names(), names = Arrays.copyOf(Widget.FONTS, Widget.FONTS.length + own.length);
+        String font = prefs.getString("font", "");
+        int checked = font.startsWith("#") ? font.charAt(1) - '0' : 0;
+        for (int i = 0; i < own.length; i++) {
+            names[Widget.FONTS.length + i] = own[i];
+            if (own[i].equals(font)) checked = Widget.FONTS.length + i;
+        }
+        Sheet.list(c, "Font for everything", names, checked, i -> {
+            prefs.edit().putString("font", i == 0 ? "" : i < Widget.FONTS.length ? "#" + i
+                    : names[i]).apply();
+            done.run();
+        });
+    }
+
+    private void removeFont() {
+        String[] own = Fonts.names();
+        if (own.length == 0) {
+            Sheet.tell(c, "Fonts", "You have not added any fonts yet.");
+            return;
+        }
+        Sheet.list(c, "Remove a font", own, -1, i -> { // whatever used it goes back to Auto
+            Fonts.remove(own[i]);
+            showFont();
+            preview.refresh();
+        });
+    }
+
     void sync() {
+        showFont();
         scenes.select(ClockView.scene(prefs));
         showFloating();
         showPermissions();
@@ -436,9 +505,15 @@ final class SettingsScreen {
 
     private LinearLayout slider(String title, String key, int fallback, int[] stops,
             IntFunction<String> words) {
+        return slider(title, key, fallback, stops, words, null);
+    }
+
+    private LinearLayout slider(String title, String key, int fallback, int[] stops,
+            IntFunction<String> words, Runnable then) {
         LinearLayout row = Ui.slider(c, title, stops, prefs.getInt(key, fallback), words, n -> {
             prefs.edit().putInt(key, n).apply();
             preview.refresh();
+            if (then != null) then.run();
         });
         card.addView(row);
         return row;

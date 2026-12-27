@@ -8,12 +8,16 @@ A desk and night clock and screensaver for Android, where everything on screen i
 
 ## Features
 
-- **Widgets:** clock, date, battery, next alarm, countdown, city time, moon, focus timer, note, calendar, sleep left, time to full, charging power,
-  battery temperature, photo, year and day progress, week number, days to the weekend and free space.
-  Drag to move, pinch to resize; a sidebar zooms in on each one and holds its own settings.
-- **Clock styles:** Bubble, Tall, Flip, Pixel, Thin and Analog.
-- **Layouts:** Classic, Minimal, Desk, Bedside and Travel.
-- **Screensavers:** Plain, City, Rain, Waves, Colors, Photos and Aquarium, all behind your widgets,
+- **Widgets:** 29 kinds, among them clocks, dates, calendars, world clocks, battery and charging, alarms,
+  moon, focus timer, countdowns, notes and photos.
+- **Customizing:** each widget has its own style, font, color, opacity, background, animation, and a
+  place, size and turn for landscape and another for portrait.
+- **Clock styles:** Bubble, Tall, Flip, Pixel, Thin, Analog, Float, Solar, Rings, Words and Dots.
+- **Layouts:** Classic, Minimal, Desk, Bedside, Travel, Float, World and Dashboard.
+- **Animation:** none, soft fades, smooth springs, or a different one for every style.
+- **Fonts:** six built in, and any `.ttf` or `.otf` file of your own, for one widget or for everything.
+- **Screensavers:** Plain, City, Rain, Waves, Colors, Photos, Aquarium, World (day and night on a map),
+  Gooey, Dots, Stars, Beans and Bounce, all behind your widgets,
   in the app and as the phone's own screensaver.
 - **Night and power:** red night colors by schedule or light sensor, a low-power look while charging
   or in Battery Saver, and brightness that follows the light in the room.

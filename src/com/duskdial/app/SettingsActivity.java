@@ -193,7 +193,20 @@ public class SettingsActivity extends Activity
                 .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true), 1);
     }
 
+    @Override public void addFont() {
+        ClockActivity.pickFont(this);
+    }
+
     @Override protected void onActivityResult(int request, int result, Intent data) {
+        if (request == ClockActivity.FONT && result == RESULT_OK && data != null && data.getData() != null) {
+            try { // one added here is meant for everything
+                Prefs.get(this).edit().putString("font", Fonts.add(this, data.getData())).apply();
+                screen.sync();
+            } catch (IOException e) {
+                Sheet.tell(this, "Fonts", "That file could not be used. Pick a .ttf or .otf font.");
+            }
+            return;
+        }
         if (request != 1 || result != RESULT_OK || data == null) return;
         List<Uri> chosen = new ArrayList<>();
         ClipData many = data.getClipData();

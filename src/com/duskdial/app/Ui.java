@@ -319,7 +319,8 @@ final class Ui {
             state.focusLeft = state.focusLength = 25 * 60_000L;
             Widget w = Widget.fresh(type);
             w.x = w.y = 0.5f;
-            w.scale = type == Widget.CLOCK ? 1 : type == Widget.CALENDAR ? 2.7f
+            w.scale = type == Widget.CLOCK ? 1 : type == Widget.GREETING ? 2
+                    : type == Widget.STRIP || type == Widget.DOTS ? 2.4f : type == Widget.BAR ? 3.4f : type == Widget.CALENDAR ? 2.7f
                     : type == Widget.PHOTO ? 2.8f : w.style == Widget.PILL ? 3.2f : w.style == Widget.RING
                     ? 4.6f : 2.6f;
             state.widgets.add(w);
