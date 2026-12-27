@@ -119,6 +119,47 @@ final class BlockArt {
                 solid();
                 moon(0, 0, .85f, done, flag);
                 break;
+            case Widget.WEATHER: {
+                int kind = Math.round(done * 10); // it only takes 0 to 1
+                boolean alone = kind == Weather.CLEAR;
+                if (alone || kind == Weather.CLOUDY) { // sun or moon, small behind a cloud
+                    float x = alone ? 0 : .4f, y = alone ? 0 : -.4f, s = alone ? .5f : .34f;
+                    solid();
+                    if (flag) {
+                        dot(x, y, s);
+                        for (int i = 0; i < 8; i++) {
+                            float dx = (float) Math.cos(i * Math.PI / 4), dy = (float) Math.sin(i * Math.PI / 4);
+                            line(x + dx * s * 1.4f, y + dy * s * 1.4f, x + dx * s * 1.8f, y + dy * s * 1.8f, .1f);
+                        }
+                    } else {
+                        moon(x, y, s * 1.4f, .3f, true);
+                    }
+                }
+                if (alone) break;
+                float up = kind <= Weather.OVERCAST ? .2f : -.2f;
+                if (kind == Weather.CLOUDY || kind == Weather.OVERCAST) solid();
+                else faint();
+                Path cloud = new Path();
+                cloud.addRoundRect(x - .85f * r, y + (up - .05f) * r, x + .85f * r, y + (up + .5f) * r, .28f * r,
+                        .28f * r, Path.Direction.CW);
+                Path puff = new Path();
+                puff.addCircle(x - .28f * r, y + (up - .05f) * r, .4f * r, Path.Direction.CW);
+                puff.addCircle(x + .3f * r, y + (up + .02f) * r, .32f * r, Path.Direction.CW);
+                cloud.op(puff, Path.Op.UNION);
+                c.drawPath(cloud, paint);
+                solid();
+                if (kind == Weather.FOG) {
+                    line(-.7f, .55f, .7f, .55f, .1f);
+                    line(-.45f, .85f, .45f, .85f, .1f);
+                } else if (kind == Weather.RAIN) {
+                    for (int i = -1; i < 2; i++) line(i * .45f + .08f, .5f, i * .45f - .08f, .9f, .12f);
+                } else if (kind == Weather.SNOW) {
+                    for (int i = -1; i < 2; i++) dot(i * .45f, i == 0 ? .85f : .6f, .1f);
+                } else if (kind == Weather.STORM) {
+                    shape(.1f, .1f, -.3f, .65f, 0, .65f, -.12f, 1.05f, .32f, .48f, .03f, .48f);
+                }
+                break;
+            }
             case Widget.STOPWATCH:
                 faint();
                 dot(0, .15f, .75f);

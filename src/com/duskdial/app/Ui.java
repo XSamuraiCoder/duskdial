@@ -325,9 +325,10 @@ final class Ui {
             state.music.artist = "Artist";
             Widget w = Widget.fresh(type);
             w.x = w.y = 0.5f;
+            if (type == Widget.WEATHER) w.text = Weather.SAMPLE;
             w.scale = type == Widget.CLOCK ? 1 : type == Widget.GREETING ? 2
                     : type == Widget.STRIP || type == Widget.DOTS ? 2.4f : type == Widget.BAR ? 3.4f : type == Widget.AGENDA || type == Widget.MUSIC
-                    || type == Widget.QUOTE ? 2.4f : type == Widget.STOPWATCH ? 3 : type == Widget.CALENDAR ? 2.7f
+                    || type == Widget.QUOTE || type == Widget.APP ? 2.4f : type == Widget.STOPWATCH ? 3 : type == Widget.CALENDAR ? 2.7f
                     : type == Widget.PHOTO ? 2.8f : w.style == Widget.PILL ? 3.2f : w.style == Widget.RING
                     ? 4.6f : 2.6f;
             state.widgets.add(w);

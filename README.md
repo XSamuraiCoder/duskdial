@@ -8,10 +8,12 @@ A desk and night clock and screensaver for Android, where everything on screen i
 
 ## Features
 
-- **Widgets:** 33 kinds, among them clocks, dates, calendars, world clocks, battery and charging, alarms,
-  moon, focus timer, stopwatch, your calendar, music controls, quotes, countdowns, notes and photos.
+- **Widgets:** 35 kinds, among them clocks, dates, calendars, world clocks, battery and charging, alarms,
+  moon, focus timer, stopwatch, your calendar, music controls, weather, quotes, widgets of other apps, countdowns, notes and photos.
 - **Customizing:** each widget has its own style, font, color, opacity, background, animation, and a
   place, size and turn for landscape and another for portrait.
+- **Clock variants:** two to five versions of every clock style, one line or stacked, letter weight, width and
+  spacing, shadow, glow, outline or two-tone, six ways to color the digits, the date and AM or PM.
 - **Clock styles:** Bubble, Tall, Flip, Pixel, Thin, Analog, Float, Solar, Rings, Words, Dots, LCD, Neon and Roman.
 - **Opens by itself** when the phone charges: always, on its side, when locked or on a wireless charger.
 - **Layouts:** Classic, Minimal, Desk, Bedside, Travel, Float, World and Dashboard.

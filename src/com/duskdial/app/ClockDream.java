@@ -1,6 +1,7 @@
 package com.duskdial.app;
 
 import android.service.dreams.DreamService;
+import android.widget.FrameLayout;
 
 public class ClockDream extends DreamService {
     @Override public void onAttachedToWindow() {
@@ -16,6 +17,9 @@ public class ClockDream extends DreamService {
         });
         clock.setAlpha(0);
         clock.animate().alpha(1).setDuration(900);
-        setContentView(clock);
+        FrameLayout root = new FrameLayout(this);
+        root.addView(clock.appWidgets());
+        root.addView(clock);
+        setContentView(root);
     }
 }

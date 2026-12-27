@@ -325,6 +325,9 @@ final class ClockView extends View {
 
     static Face newFace(Context c) {
         Fonts.open(c);
+        android.content.res.AssetManager assets = c.getApplicationContext().getAssets();
+        Face.shapes = (weight, width) -> new Typeface.Builder(assets, "round.ttf")
+                .setFontVariationSettings("'wght' " + weight + ", 'wdth' " + width).build();
         Typeface round = new Typeface.Builder(c.getAssets(), "round.ttf")
                 .setFontVariationSettings("'wght' 700, 'wdth' 100").build();
         return new Face(round, Typeface.create("sans-serif-medium", Typeface.NORMAL));
@@ -414,7 +417,7 @@ final class ClockView extends View {
     }
 
     void copySelected() {
-        if (selected == null || widgets.size() >= Widget.MAX) return;
+        if (selected == null || widgets.size() >= Widget.MAX || selected.type == Widget.APP) return;
         Widget copy = selected.copy();
         copy.x = keepIn(copy.x + 0.05f);
         copy.y = keepIn(copy.y + 0.08f);
@@ -675,8 +678,11 @@ final class ClockView extends View {
         state.extreme = power != null && plugged(battery)
                 && Boolean.TRUE.equals(Prefs.systemExtreme(c));
         measure(c, battery);
+        if (attached && (has(Widget.AGENDA) || has(Widget.APP))) state.locked = locked();
+        if (attached && has(Widget.WEATHER)) {
+            for (Widget w : widgets) if (w.type == Widget.WEATHER) Weather.follow(c, w.text, this::refresh);
+        }
         if (attached && has(Widget.AGENDA)) {
-            state.locked = locked();
             state.agendaAllowed = Agenda.allowed(c);
             state.events = state.agendaAllowed ? Agenda.next(c, this::refresh) : new ArrayList<>();
         }
@@ -1056,6 +1062,10 @@ final class ClockView extends View {
             performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
             restart();
             invalidate();
+        } else if (hit != null && hit.type == Widget.APP && apps != null && AppWidgets.id(hit) >= 0
+                && state.widgets.contains(hit)) {
+            float[] p = unturned(hit, x, y);
+            apps.tap(hit, (p[0] - hit.bounds.left) / hit.bounds.width(), (p[1] - hit.bounds.top) / hit.bounds.height());
         } else if (hit != null && hit.type == Widget.MUSIC && state.music != null && state.widgets.contains(hit)) {
             float[] p = unturned(hit, x, y);
             RectF b = hit.bounds;
@@ -1127,6 +1137,14 @@ final class ClockView extends View {
     }
 
     private Music music;
+    private AppWidgets apps;
+
+    /** The layer holding other apps' widgets, to be put in the same window. */
+    AppWidgets appWidgets() {
+        if (apps == null) apps = new AppWidgets(getContext(), this);
+        state.apps = apps;
+        return apps;
+    }
 
     /** Told of every change by the player itself, so it need not be asked. */
     private void refreshMusic() {

@@ -20,12 +20,14 @@ final class Widget {
             "Battery heat", "Photo",
             "Year gone", "Day gone", "Week number", "Weekend", "Free space", "Big date", "Week strip",
             "City dial", "Year in dots", "Month gone", "Greeting", "Battery bar", "World clocks", "New year",
-            "Agenda", "Music", "Quote", "Stopwatch"};
+            "Agenda", "Music", "Quote", "Stopwatch",
+            "Weather", "From another app"};
     static final int CLOCK = 0, DATE = 1, BATTERY = 2, ALARM = 3, COUNTDOWN = 4, CITY = 5, MOON = 6,
             FOCUS = 7, NOTE = 8, CALENDAR = 9, SLEEP = 10, FULL = 11, WATTS = 12, HEAT = 13, PHOTO = 14,
             YEAR = 15, DAY = 16, WEEK = 17, WEEKEND = 18, STORAGE = 19,
             BIG_DATE = 20, STRIP = 21, DIAL = 22, DOTS = 23, MONTH = 24, GREETING = 25, BAR = 26,
-            WORLD = 27, NEW_YEAR = 28, AGENDA = 29, MUSIC = 30, QUOTE = 31, STOPWATCH = 32;
+            WORLD = 27, NEW_YEAR = 28, AGENDA = 29, MUSIC = 30, QUOTE = 31, STOPWATCH = 32,
+            WEATHER = 33, APP = 34;
     static final String[] CALENDAR_STYLES = {"Card", "Open"};
     static final String[] PHOTO_STYLES = {"Rounded", "Circle"};
     static final String[] CLOCK_STYLES = {"Bubble", "Tall", "Flip", "Pixel", "Thin", "Analog",
@@ -69,6 +71,34 @@ final class Widget {
         if (type == FOCUS) style = RING;
     }
 
+    // The clock's settings, by their place in the list below.
+    static final int VARIANT = 5, LAYOUT = 6, SPACING = 7, INKS = 8, DAY_LINE = 9, WEIGHT = 10, WIDTH = 11,
+            EFFECT = 12, AM_PM = 13, SMALL_SECONDS = 14;
+
+    /** Versions of each clock style, in the order of CLOCK_STYLES. */
+    private static final String[][] VARIANTS = {
+            {"Variant", "Level", "Wavy", "Big hours"},
+            {"Variant", "Upright", "Slanted", "Short"},
+            {"Variant", "Two cards", "Four cards", "No cards", "Light cards"},
+            {"Variant", "Squares", "Dots", "Solid", "Hollow"},
+            {"Variant", "Upright", "Slanted"},
+            {"Variant", "Marks", "Numbers", "Dots", "Bare", "Station"},
+            {"Variant", "Clear", "Solid", "Faint"},
+            {"Variant", "Horizon", "Only sun", "Day so far"},
+            {"Variant", "Thick", "Thin", "Dashes"},
+            {"Variant", "small", "First", "CAPITALS", "At left"},
+            {"Variant", "Round", "Square", "Only lit"},
+            {"Variant", "All bars", "Only lit", "Upright", "Thick"},
+            {"Variant", "Colored", "Filled", "White"},
+            {"Variant", "All twelve", "Quarters", "Turned"}};
+
+    /** As below, with the names that go with this widget's style. */
+    String[][] options() {
+        String[][] all = options(type);
+        if (type == CLOCK) all[VARIANT] = VARIANTS[style % VARIANTS.length];
+        return all;
+    }
+
     /** The settings this kind of widget has: a title, then its choices, the default first. */
     static String[][] options(int type) {
         String[] label = {"Label", "Shown", "Hidden"};
@@ -76,7 +106,13 @@ final class Widget {
         switch (type) {
             case CLOCK: return new String[][] {time, {"Seconds", "Auto", "Show", "Hide"},
                     {"Hour", "09:41", "9:41"}, {"Colon", "Still", "Breathing", "Blinking", "Hidden"},
-                    {"Digits", "Tilted", "Straight"}};
+                    {"Digits", "Tilted", "Straight"}, VARIANTS[0],
+                    {"Layout", "Auto", "One line", "Stacked"}, {"Spacing", "Normal", "Tight", "Wide", "Widest"},
+                    {"Colors", "Each digit", "By pair", "One", "Reversed", "Rainbow", "Shades"},
+                    {"Date", "None", "Below", "Above"},
+                    {"Weight", "Auto", "Light", "Regular", "Medium", "Bold"}, {"Width", "Auto", "Narrow", "Wide"},
+                    {"Effect", "None", "Shadow", "Glow", "Outline", "Two-tone"},
+                    {"AM or PM", "Hidden", "Shown"}, {"Seconds size", "Normal", "Small"}};
             case DATE: return new String[][] {{"Label", "Weekday", "Month", "Hidden"}};
             case CITY: return new String[][] {time, label};
             case CALENDAR: return new String[][] {{"Week starts", "Monday", "Sunday"}};
@@ -89,6 +125,10 @@ final class Widget {
             case STRIP: return new String[][] {{"Week starts", "Monday", "Sunday"}};
             case AGENDA: return new String[][] {{"When locked", "Times only", "Titles too"}, time};
             case QUOTE: return new String[][] {{"A new one", "Daily", "Hourly"}};
+            case WEATHER: return new String[][] {{"Unit", "\u00B0C", "\u00B0F"},
+                    {"Label", "Weather", "City", "High, low", "Hidden"}};
+            case APP: return new String[][] {{"Shape", "Its own", "Wide", "Square", "Tall"},
+                    {"When locked", "Hidden", "Shown"}};
             case MUSIC:
             case BIG_DATE:
             case DIAL:
@@ -110,7 +150,20 @@ final class Widget {
             case 1: return now != SOLAR && now != WORDS;
             case 3: return now == BUBBLE || now == TALL || now == PIXEL || now == THIN
                     || now == MATRIX || now == LCD || now == NEON;
-            default: return now == BUBBLE;
+            case 4: return now == BUBBLE;
+            case VARIANT:
+            case INKS:
+            case DAY_LINE: return true;
+            case LAYOUT: return now <= THIN || now == FLOAT || now >= MATRIX && now <= NEON;
+            case SPACING: return now == BUBBLE || now == TALL || now == THIN || now == FLOAT || now == LCD || now == NEON;
+            case WEIGHT: return hasFont();
+            case WIDTH: // only the app's own font comes in widths
+                return hasFont() && face.isEmpty() && (look(FONT) == 1 || look(FONT) == 0
+                        && (now == BUBBLE || now == FLIP || now == FLOAT || now == WORDS || now == NEON));
+            case EFFECT: return now <= THIN && now != PIXEL || now == FLOAT || now == WORDS;
+            case AM_PM: return option(0) != 2 && now != ANALOG && now != ROMAN;
+            case SMALL_SECONDS: return option(1) != 2 && applies(LAYOUT) && now != FLIP && now != FLOAT;
+            default: return true;
         }
     }
 
@@ -135,7 +188,8 @@ final class Widget {
     /** Drawn in a way of its own, rather than as a pill, ring, block or text. */
     boolean special() {
         return type == CALENDAR || type == BIG_DATE || type == STRIP || type == DIAL || type == DOTS
-                || type == BAR || type == WORLD || type == AGENDA || type == MUSIC || type == QUOTE;
+                || type == BAR || type == WORLD || type == AGENDA || type == MUSIC || type == QUOTE
+                || type == APP;
     }
 
     /** Left out when the phone is held the other way. */
@@ -179,7 +233,7 @@ final class Widget {
     }
 
     boolean hasFont() {
-        return type == CLOCK ? style != PIXEL && style != ANALOG && style != MATRIX && style != LCD : type != PHOTO;
+        return type == CLOCK ? style != PIXEL && style != ANALOG && style != MATRIX && style != LCD : type != PHOTO && type != APP;
     }
 
     boolean hasFill() {
@@ -202,11 +256,13 @@ final class Widget {
     }
 
     int option(int i) {
-        return opt >> i * 3 & 7;
+        // `opt` holds ten; the clock has more, which go in the free half of `look`.
+        return i < 10 ? opt >> i * 3 & 7 : look >> (i - 5) * 3 & 7;
     }
 
     void setOption(int i, int choice) {
-        opt = opt & ~(7 << i * 3) | choice << i * 3;
+        if (i < 10) opt = opt & ~(7 << i * 3) | choice << i * 3;
+        else look = look & ~(7 << (i - 5) * 3) | choice << (i - 5) * 3;
     }
 
     String[] styles() {
@@ -223,6 +279,8 @@ final class Widget {
                 || type == YEAR || type == DAY || type == STORAGE || type == MONTH
                 || type == NEW_YEAR) w.style = RING;
         if (type == GREETING || type == STOPWATCH) w.style = TEXT;
+        if (type == WEATHER) w.style = BLOCK;
+        if (type == APP) w.style = 1; // it brings its own background
         if (type == CALENDAR || type == PHOTO) w.scale = w.pscale = 1.4f;
         return w;
     }

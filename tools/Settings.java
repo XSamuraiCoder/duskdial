@@ -109,8 +109,8 @@ final class Settings {
         panel(Sheet.dateSheet(themed, java.time.LocalDate.of(2026, 12, 31), d -> { }),
                 dir + "/sheet-date.png");
         // The editing sidebar: beside the clock for one kind of widget, then below it for another.
-        int[] kinds = {Widget.CLOCK, Widget.DATE, -1, Widget.CLOCK, Widget.DATE, Widget.CLOCK};
-        int[] pages = {0, 0, 0, 1, 2, 3};
+        int[] kinds = {Widget.CLOCK, Widget.DATE, -1, Widget.CLOCK, Widget.DATE, Widget.CLOCK, Widget.CLOCK};
+        int[] pages = {0, 0, 0, 1, 2, 3, 4};
         for (int i = 0; i < kinds.length; i++) {
             boolean side = i != 1;
             java.util.List<Widget> all = Widget.layout(0);

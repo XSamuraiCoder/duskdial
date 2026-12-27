@@ -58,6 +58,8 @@ final class EditBar {
             case Widget.AGENDA: return new String[] {"Allow calendar"};
             case Widget.MUSIC: return new String[] {"Allow music"};
             case Widget.STOPWATCH: return new String[] {"Clear"};
+            case Widget.WEATHER: return new String[] {"Choose city"};
+            case Widget.APP: return new String[] {"Choose widget"};
             case Widget.PHOTO: return new String[] {"Choose photos"};
             case Widget.FOCUS:
                 return new String[] {"Focus length", "Short break", "Long break", "Skip", "Reset"};
@@ -66,7 +68,8 @@ final class EditBar {
     }
 
     private static final int STEPS = 200;
-    private static final String[] PAGES = {"Style", "Color", "Motion", "Place"};
+    private static final String[] PAGES = {"Style", "Color", "Motion", "Place", "Time"};
+    private static final int TIME = 4; // only clocks have it, after Style
     static int page; // stays put from one widget to the next
 
     /** Fills `bar`; `tall` puts the bottom buttons in two rows, for a narrow sidebar. */
@@ -75,6 +78,7 @@ final class EditBar {
         Context c = bar.getContext();
         // Keep the place in the list when the same thing is rebuilt.
         View old = bar.findViewWithTag("scroll");
+        if (widget != null && widget.type != Widget.CLOCK && page == TIME) page = 0;
         Integer showing = widget == null ? -1 : widget.type * PAGES.length + page;
         int scrolled = old != null && showing.equals(bar.getTag()) ? old.getScrollY() : 0;
         bar.removeAllViews();
@@ -95,9 +99,9 @@ final class EditBar {
         bar.addView(head, new LinearLayout.LayoutParams(-1, -2));
         if (widget != null) {
             LinearLayout tabs = new LinearLayout(c);
-            for (int i = 0; i < PAGES.length; i++) {
+            for (int i : widget.type == Widget.CLOCK ? new int[] {0, TIME, 1, 2, 3} : new int[] {0, 1, 2, 3}) {
                 final int index = i;
-                TextView tab = Ui.text(c, PAGES[i], 14, i == page ? Ui.ACCENT : Ui.DIM);
+                TextView tab = Ui.text(c, PAGES[i], widget.type == Widget.CLOCK ? 13 : 14, i == page ? Ui.ACCENT : Ui.DIM);
                 tab.setGravity(Gravity.CENTER);
                 tab.setSelected(i == page);
                 tab.setFocusable(true);
@@ -122,6 +126,7 @@ final class EditBar {
         } else {
             switch (page) {
                 case 0: style(content, widget, actions); break;
+                case TIME: time(content, widget, actions); break;
                 case 1: color(content, widget, theme, actions); break;
                 case 2: motion(content, widget, actions); break;
                 default: place(content, widget, canAdd, tall, actions);
@@ -189,21 +194,37 @@ final class EditBar {
             bar.addView(chip(c, button, false, v -> actions.action(button)), full(c));
         }
         choices(bar, "Style", widget.styles(), 0, widget.style % widget.styles().length, i -> {
+            if (widget.type == Widget.CLOCK) widget.setOption(Widget.VARIANT, 0); // each style has its own
             widget.style = i;
             actions.changed(true);
             actions.replay();
         });
-        String[][] options = Widget.options(widget.type);
-        for (int i = 0; i < options.length; i++) {
-            final int index = i;
-            if (!widget.applies(i)) continue;
-            choices(bar, options[i][0], options[i], 1, widget.option(i), choice -> {
+        if (widget.type == Widget.CLOCK) {
+            options(bar, widget, actions, Widget.VARIANT, Widget.LAYOUT, Widget.EFFECT, 4);
+        } else {
+            int[] all = new int[widget.options().length];
+            for (int i = 0; i < all.length; i++) all[i] = i;
+            options(bar, widget, actions, all);
+        }
+        if (widget.hasFont()) font(bar, widget, actions);
+        if (widget.type == Widget.CLOCK) options(bar, widget, actions, Widget.WEIGHT, Widget.WIDTH, Widget.SPACING);
+        if (widget.hasFill()) look(bar, "Background", Widget.FILLS, Widget.FILL, widget, actions);
+    }
+
+    private static void time(LinearLayout bar, Widget widget, Actions actions) {
+        options(bar, widget, actions, 0, Widget.AM_PM, 2, 3, 1, Widget.SMALL_SECONDS, Widget.DAY_LINE);
+    }
+
+    /** Those of the widget's own settings that do something in its style. */
+    private static void options(LinearLayout bar, Widget widget, Actions actions, int... which) {
+        String[][] options = widget.options();
+        for (int index : which) {
+            if (!widget.applies(index)) continue;
+            choices(bar, options[index][0], options[index], 1, widget.option(index), choice -> {
                 widget.setOption(index, choice);
                 actions.changed(true);
             });
         }
-        if (widget.hasFont()) font(bar, widget, actions);
-        if (widget.hasFill()) look(bar, "Background", Widget.FILLS, Widget.FILL, widget, actions);
     }
 
     /** The built-in fonts, then the user's, each name written in its own font. */
@@ -238,6 +259,7 @@ final class EditBar {
 
     private static void color(LinearLayout bar, Widget widget, Face.Theme theme, Actions actions) {
         Context c = bar.getContext();
+        if (widget.type == Widget.CLOCK) options(bar, widget, actions, Widget.INKS);
         bar.addView(caption(c, "From the theme"));
         LinearLayout colors = new LinearLayout(c);
         for (int i = 0; i < Widget.COLORS.length; i++) {
@@ -342,7 +364,7 @@ final class EditBar {
         pair(bar, chip(c, "To front", false, v -> actions.front()),
                 chip(c, "To back", false, v -> actions.back()));
         TextView copy = chip(c, "Duplicate", false, v -> actions.copy());
-        enable(copy, canAdd);
+        enable(copy, canAdd && widget.type != Widget.APP); // each of those has only one view
         TextView remove = chip(c, "Remove", false, v -> actions.remove());
         remove.setTextColor(0xFFFF9B93);
         pair(bar, copy, remove);

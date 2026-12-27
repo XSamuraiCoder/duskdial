@@ -6,6 +6,8 @@ OpenStandby is GPL-3.0. It also contains:
   src/com/duskdial/app/Agenda.java are adapted from it, rewritten in Java. Its licence is below.
 - **Natural Earth**, https://www.naturalearthdata.com. The map in src/com/duskdial/app/Scenes.java is made from its
   land data, which is in the public domain.
+- **Open-Meteo**, https://open-meteo.com. Weather and city data for the weather widget, under CC BY 4.0. City
+  names come from GeoNames, https://www.geonames.org.
 
 ## Nightstand
 

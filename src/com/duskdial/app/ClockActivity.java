@@ -3,12 +3,15 @@ package com.duskdial.app;
 import android.Manifest;
 import android.app.Activity;
 import android.app.KeyguardManager;
+import android.appwidget.AppWidgetManager;
+import android.appwidget.AppWidgetProviderInfo;
 import android.content.ActivityNotFoundException;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Bundle;
 import android.provider.AlarmClock;
@@ -25,6 +28,10 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 
 /** Full-screen clock. Tap for a control sheet, swipe sideways for screensavers, up or down for colors. */
 public class ClockActivity extends Activity implements ClockView.Listener {
@@ -100,7 +107,9 @@ public class ClockActivity extends Activity implements ClockView.Listener {
         sheet.setVisibility(View.GONE);
 
         root = new FrameLayout(this);
+        root.addView(clock.appWidgets());
         root.addView(clock);
+        if (state == null) AppWidgets.tidy(this, clock.widgets());
         FrameLayout.LayoutParams bottom = new FrameLayout.LayoutParams(-2, -2,
                 Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         bottom.setMargins(pad, pad, pad, pad);
@@ -168,6 +177,13 @@ public class ClockActivity extends Activity implements ClockView.Listener {
     static final int FONT = 2;
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
+        if (request == BIND || request == SETUP) {
+            if (appId < 0) return;
+            if (result != RESULT_OK) dropApp();
+            else if (request == BIND) setUp();
+            else placeApp();
+            return;
+        }
         if (request != FONT || result != RESULT_OK || data == null || data.getData() == null) return;
         try {
             String name = Fonts.add(this, data.getData());
@@ -349,6 +365,12 @@ public class ClockActivity extends Activity implements ClockView.Listener {
             case "Third city":
                 chooseCity(widget, 2);
                 break;
+            case "Choose city":
+                chooseWeather(widget);
+                break;
+            case "Choose widget":
+                chooseApp(widget);
+                break;
             case "Allow calendar":
                 allowCalendar();
                 break;
@@ -420,6 +442,115 @@ public class ClockActivity extends Activity implements ClockView.Listener {
         }
     }
 
+    private void chooseWeather(Widget widget) {
+        if (widget == null) return;
+        if (!Weather.possible(this)) {
+            Sheet.tell(this, "Weather", "This version has no internet access, so it cannot get the weather.");
+            return;
+        }
+        Sheet.input(this, "Weather in", "City", Weather.city(widget.text), name -> {
+            if (name.trim().isEmpty()) return;
+            Weather.find(name.trim(), found -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (found == null || found[0].length == 0) {
+                    Sheet.tell(this, "Weather", found == null ? "Could not reach open-meteo.com. Are you online?"
+                            : "No city of that name was found.");
+                    return;
+                }
+                Sheet.list(this, "Which one?", found[0], -1, i -> {
+                    widget.text = found[1][i];
+                    clock.widgetsChanged();
+                    clock.refresh();
+                });
+            });
+        });
+    }
+
+    // ---- Widgets of other apps: choose, allow, set up ----
+
+    private static final int BIND = 4, SETUP = 5;
+    private Widget appFor;
+    private int appId = -1;
+
+    private void chooseApp(Widget widget) {
+        if (widget == null) return;
+        PackageManager apps = getPackageManager();
+        List<AppWidgetProviderInfo> all = new ArrayList<>(AppWidgetManager.getInstance(this).getInstalledProviders());
+        all.removeIf(info -> info.provider.getPackageName().equals(getPackageName()));
+        Map<AppWidgetProviderInfo, String> names = new HashMap<>();
+        for (AppWidgetProviderInfo info : all) {
+            String app;
+            try {
+                app = apps.getApplicationInfo(info.provider.getPackageName(), 0).loadLabel(apps).toString();
+            } catch (PackageManager.NameNotFoundException e) {
+                app = info.provider.getPackageName();
+            }
+            String label = info.loadLabel(apps);
+            names.put(info, label == null || label.equals(app) ? app : app + "  \u00B7  " + label);
+        }
+        if (all.isEmpty()) {
+            Sheet.tell(this, "Widgets", "No other app here has a widget.");
+            return;
+        }
+        all.sort((a, b) -> names.get(a).compareToIgnoreCase(names.get(b)));
+        String[] list = new String[all.size()];
+        for (int i = 0; i < list.length; i++) list[i] = names.get(all.get(i));
+        Sheet.list(this, "Widgets of other apps", list, -1, i -> {
+            appFor = widget;
+            appId = AppWidgets.host(this).allocateAppWidgetId();
+            AppWidgetProviderInfo info = all.get(i);
+            if (AppWidgetManager.getInstance(this).bindAppWidgetIdIfAllowed(appId, info.getProfile(), info.provider,
+                    null)) {
+                setUp();
+                return;
+            }
+            try {
+                startActivityForResult(new Intent(AppWidgetManager.ACTION_APPWIDGET_BIND)
+                        .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appId)
+                        .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, info.provider)
+                        .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER_PROFILE, info.getProfile()), BIND);
+            } catch (ActivityNotFoundException e) {
+                dropApp();
+                Sheet.tell(this, "Widgets", "This phone does not let other apps show widgets.");
+            }
+        });
+    }
+
+    /** Some widgets have a screen of their own to go through first. */
+    private void setUp() {
+        AppWidgetProviderInfo info = AppWidgetManager.getInstance(this).getAppWidgetInfo(appId);
+        // 4 is WIDGET_FEATURE_CONFIGURATION_OPTIONAL, which came with Android 12.
+        int optional = 4 | AppWidgetProviderInfo.WIDGET_FEATURE_RECONFIGURABLE;
+        if (info != null && info.configure != null && (info.widgetFeatures & optional) != optional) {
+            try {
+                AppWidgets.host(this).startAppWidgetConfigureActivityForResult(this, appId, 0, SETUP, null);
+                return;
+            } catch (ActivityNotFoundException | SecurityException e) {
+                // It will not be set up from here; show it as it comes.
+            }
+        }
+        placeApp();
+    }
+
+    private void placeApp() {
+        if (appFor != null && clock.widgets().contains(appFor)) {
+            appFor.text = String.valueOf(appId); // the one before is given back when the clock next opens
+            clock.widgetsChanged();
+            saved = prefs.getString("layout", "");
+            onEdit();
+        } else {
+            dropApp();
+        }
+        appFor = null;
+        appId = -1;
+    }
+
+    private void dropApp() {
+        if (appId >= 0) AppWidgets.host(this).deleteAppWidgetId(appId);
+        appFor = null;
+        appId = -1;
+    }
+
     private void allowMusic() {
         Sheet.ask(this, "Music", "Android shows what is playing only to apps with notification access. OpenStandby "
                 + "does not read your notifications. If the switch is grey, open App info for OpenStandby, tap the "
@@ -440,6 +571,8 @@ public class ClockActivity extends Activity implements ClockView.Listener {
             // Ask at once, as the widget is empty without.
             if (type == Widget.AGENDA && !Agenda.allowed(this)) allowCalendar();
             if (type == Widget.MUSIC && !Music.allowed(this)) allowMusic();
+            if (type == Widget.WEATHER) chooseWeather(clock.selected());
+            if (type == Widget.APP) chooseApp(clock.selected());
         })).show();
     }
 
