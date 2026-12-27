@@ -53,7 +53,7 @@ final class SettingsScreen {
     private final Actions actions;
     private LinearLayout floating, overlayRow, installRow, outlineRow, keepRow;
     private ImageView picture;
-    private LinearLayout dimColor, dimLevel, darkLux, nightFrom, nightTo;
+    private LinearLayout dimColor, dimLevel, roomLevel, darkLux, nightFrom, nightTo;
     private TextView lux;
     private final SharedPreferences prefs;
     private final Ui.Row scenes, themes;
@@ -200,6 +200,9 @@ final class SettingsScreen {
         card();
         toggle("Match the light in the room", "Brighter by day, faint in the dark",
                 "autoBright", true, this::showDimRows);
+        roomLevel = slider("Brightness", "roomPercent", 100,
+                new int[] {10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 125, 150, 200},
+                n -> n + "%" + (n == 100 ? ", what suits the room" : " of what suits the room"));
         keepRow = toggle("Keep phone brightness", "Never change it; dimming only changes colors",
                 "keepBrightness", true, this::showDimRows);
         option("Dim the clock", "dimMode", Prefs.dimMode(prefs),
@@ -472,6 +475,7 @@ final class SettingsScreen {
         int mode = Prefs.dimMode(prefs);
         // Without a light sensor the older settings are what counts.
         boolean auto = Prefs.autoBright(prefs) && !(roomLux < 0);
+        roomLevel.setVisibility(auto ? View.VISIBLE : View.GONE);
         keepRow.setVisibility(auto ? View.GONE : View.VISIBLE);
         dimColor.setVisibility(mode == Prefs.DIM_OFF ? View.GONE : View.VISIBLE);
         dimLevel.setVisibility(auto || mode == Prefs.DIM_OFF || prefs.getBoolean("keepBrightness", true)

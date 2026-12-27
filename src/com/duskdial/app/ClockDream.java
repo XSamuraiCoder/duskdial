@@ -11,8 +11,8 @@ public class ClockDream extends DreamService {
         ClockView clock = new ClockView(this, Prefs.get(this), ClockView.newFace(this), false);
         clock.asScreensaver();
         clock.setPower((level, brightness) -> {
-            // Android caps a screensaver that is not "bright" at a dim level.
-            setScreenBright(brightness < 0 || brightness > 0.05f);
+            // Android dims a screensaver that is not "bright" below what is asked: only right for saving power.
+            setScreenBright(brightness < 0 || brightness > 0 && brightness != ClockView.FAINT);
             ClockView.apply(getWindow(), getWindowManager().getDefaultDisplay(), level, brightness);
         });
         clock.setAlpha(0);

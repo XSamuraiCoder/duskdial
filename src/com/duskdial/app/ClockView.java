@@ -56,6 +56,9 @@ final class ClockView extends View {
         void screen(int level, float brightness);
     }
 
+    /** The brightness for saving power. */
+    static final float FAINT = 0.01f;
+
     /** Brightness and refresh rate for a power level. */
     static void apply(Window window, Display display, int level, float brightness) {
         WindowManager.LayoutParams p = window.getAttributes();
@@ -131,7 +134,8 @@ final class ClockView extends View {
     /** Power settings take effect at once, not at the next tick, which can be a minute away. */
     private final SharedPreferences.OnSharedPreferenceChangeListener settings = (p, key) -> {
         if ("extreme".equals(key) || "eco".equals(key) || "blankMin".equals(key)
-                || "keepBrightness".equals(key) || "autoBright".equals(key)) {
+                || "keepBrightness".equals(key) || "autoBright".equals(key)
+                || "roomPercent".equals(key)) {
             restart();
         }
     };
@@ -255,13 +259,19 @@ final class ClockView extends View {
         return mode != Prefs.DIM_OFF && Prefs.isNight(prefs);
     }
 
+    /** The brightness that suits the room, times what the user likes; negative before the first reading. */
+    private float room() {
+        float nits = light.nits();
+        return nits < 0 ? -1 : Nits.toBrightness(nits * prefs.getInt("roomPercent", 100) / 100f);
+    }
+
     private void updateScreen() {
         if (power == null) return;
         // With the room, or else the phone's own unless asked otherwise (a black screen aside).
-        float brightness = blank ? 0 : state.editing ? -1 : extreme ? 0.01f
-                : Prefs.autoBright(prefs) && light.available() ? light.brightness()
+        float brightness = blank ? 0 : state.editing ? -1 : extreme ? FAINT
+                : Prefs.autoBright(prefs) && light.available() ? room()
                 : prefs.getBoolean("keepBrightness", true) ? -1
-                : eco ? 0.01f : dimmed() ? prefs.getInt("dimPercent", 5) / 100f : -1;
+                : eco ? FAINT : dimmed() ? prefs.getInt("dimPercent", 5) / 100f : -1;
         if (level() == sentLevel && brightness == sentBrightness) return;
         sentLevel = level();
         sentBrightness = brightness;

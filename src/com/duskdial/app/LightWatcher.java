@@ -19,7 +19,7 @@ final class LightWatcher implements SensorEventListener {
     private final Sensor sensor;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable changed, brighter;
-    private float target = -1, level = -1; // screen brightness wanted, and on its way there
+    private float target = -1, level = -1; // nits wanted, and on its way there
     private float threshold;
     private boolean dark, known, pending, listening;
 
@@ -39,14 +39,21 @@ final class LightWatcher implements SensorEventListener {
         }
     };
 
-    /** Screen brightness, 0 to 1, that is comfortable in this much light. */
+    private static final float[] LUX = {0, 1, 10, 50, 100, 300, 1000, 5000, 20000},
+            NITS = {2, 5, 30, 80, 120, 200, 400, 800, 1400};
+
+    /** How bright a screen, in nits, is comfortable in this much light. */
     static float comfortable(float lux) {
-        double t = Math.log10(1 + Math.max(0, lux)) / Math.log10(3001);
-        return (float) Math.min(1, 0.01 + 0.99 * Math.pow(t, 2.2));
+        for (int i = 1; i < LUX.length; i++) {
+            if (lux > LUX[i]) continue;
+            double from = Math.log1p(LUX[i - 1]), t = (Math.log1p(Math.max(0, lux)) - from) / (Math.log1p(LUX[i]) - from);
+            return (float) (NITS[i - 1] * Math.pow(NITS[i] / NITS[i - 1], t));
+        }
+        return NITS[NITS.length - 1];
     }
 
-    /** The brightness to use now, or -1 before the first reading. */
-    float brightness() {
+    /** The nits to use now, or -1 before the first reading. */
+    float nits() {
         return level;
     }
 
