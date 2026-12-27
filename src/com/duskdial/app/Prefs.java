@@ -36,6 +36,10 @@ final class Prefs {
         }
     }
 
+    /** When the clock may open by itself, for the setting "onCharge". */
+    static final String[] ON_CHARGE = {"Off", "Always", "When the phone is on its side",
+            "When the phone is locked", "On a wireless charger"};
+
     /** The chosen pictures, in order. */
     static File[] photos(Context c) {
         File[] files = c.getFilesDir().listFiles((dir, name) -> name.startsWith("photo"));

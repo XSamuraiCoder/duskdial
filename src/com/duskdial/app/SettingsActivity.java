@@ -89,6 +89,7 @@ public class SettingsActivity extends Activity
     @Override protected void onResume() {
         super.onResume();
         screen.sync();
+        if (ChargeWatcher.choice(this) != 0) ChargeWatcher.follow(this); // in case Android stopped it
         // Not on top of the first-run question.
         if (updatable() && !asking) Updater.resume(this);
         asking = false;
@@ -191,6 +192,14 @@ public class SettingsActivity extends Activity
     @Override public void choosePhoto() {
         startActivityForResult(new Intent(Intent.ACTION_GET_CONTENT).setType("image/*")
                 .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true), 1);
+    }
+
+    @Override public void chargeChanged() {
+        ChargeWatcher.follow(this);
+        if (ChargeWatcher.choice(this) != 0 && !Settings.canDrawOverlays(this)) {
+            Sheet.ask(this, "Permission needed", "Android only lets an app open by itself if it may display over "
+                    + "other apps.", "Open settings", () -> openPermission(false));
+        }
     }
 
     @Override public void addFont() {

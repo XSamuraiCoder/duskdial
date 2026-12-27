@@ -21,9 +21,9 @@ import java.util.TimeZone;
  */
 final class Scenes {
     static final String[] NAMES = {"Plain", "City", "Rain", "Waves", "Colors", "Photos", "Aquarium",
-            "World", "Gooey", "Dots", "Stars", "Beans", "Bounce"};
+            "World", "Gooey", "Dots", "Stars", "Beans", "Bounce", "Snow"};
     static final int PLAIN = 0, CITY = 1, RAIN = 2, WAVES = 3, COLORS = 4, PHOTOS = 5, AQUARIUM = 6,
-            WORLD = 7, GOOEY = 8, DOTS = 9, STARS = 10, BEANS = 11, BOUNCE = 12;
+            WORLD = 7, GOOEY = 8, DOTS = 9, STARS = 10, BEANS = 11, BOUNCE = 12, SNOW = 13;
 
     /** Art worth seeing by itself: thumbnails leave the clock off, and charging does not black it out. */
     static boolean clockless(int kind) {
@@ -62,6 +62,7 @@ final class Scenes {
             case STARS: stars(w, h, t, theme); break;
             case BEANS: beans(w, h, t, theme); break;
             case BOUNCE: bounce(w, h, t, theme); break;
+            case SNOW: snow(w, h, t, theme); break;
             default: break;
         }
     }
@@ -348,6 +349,19 @@ final class Scenes {
             canvas.restore();
         }
         paint.setStyle(Paint.Style.FILL);
+    }
+
+    /** Snow, the near flakes larger and faster. */
+    private void snow(int w, int h, float t, Face.Theme theme) {
+        paint.setAntiAlias(true);
+        float size = Math.min(w, h);
+        for (int i = 0; i < 130; i++) {
+            float near = 0.3f + hash(i + 11) % 700 / 1000f, r = size * 0.013f * near;
+            float fall = (hash(i) % 1000 / 1000f * (h + 4 * r) + t * size * 0.07f * near) % (h + 4 * r) - 2 * r;
+            float x = hash(i + 400) % 1000 / 1000f * w + size * 0.035f * (float) Math.sin(t * (0.3f + near * 0.4f) + i);
+            paint.setColor(alpha(theme.digits[0], (int) (190 * near)));
+            canvas.drawCircle(x, fall, r, paint);
+        }
     }
 
     /** The app's moon, going from edge to edge and changing colour each time it meets one. */

@@ -317,10 +317,17 @@ final class Ui {
             state.eventName = "Holiday";
             state.eventDays = 12;
             state.focusLeft = state.focusLength = 25 * 60_000L;
+            long hour = System.currentTimeMillis();
+            state.events = java.util.Arrays.asList(new Agenda.Event("Lunch", hour + 3_600_000, hour + 7_200_000, false, 0),
+                    new Agenda.Event("Call home", hour + 9_000_000, hour + 9_900_000, false, 0));
+            state.music = new Music.Now();
+            state.music.title = "Song";
+            state.music.artist = "Artist";
             Widget w = Widget.fresh(type);
             w.x = w.y = 0.5f;
             w.scale = type == Widget.CLOCK ? 1 : type == Widget.GREETING ? 2
-                    : type == Widget.STRIP || type == Widget.DOTS ? 2.4f : type == Widget.BAR ? 3.4f : type == Widget.CALENDAR ? 2.7f
+                    : type == Widget.STRIP || type == Widget.DOTS ? 2.4f : type == Widget.BAR ? 3.4f : type == Widget.AGENDA || type == Widget.MUSIC
+                    || type == Widget.QUOTE ? 2.4f : type == Widget.STOPWATCH ? 3 : type == Widget.CALENDAR ? 2.7f
                     : type == Widget.PHOTO ? 2.8f : w.style == Widget.PILL ? 3.2f : w.style == Widget.RING
                     ? 4.6f : 2.6f;
             state.widgets.add(w);

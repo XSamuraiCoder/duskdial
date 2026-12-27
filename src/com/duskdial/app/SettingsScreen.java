@@ -29,6 +29,7 @@ final class SettingsScreen {
         void setScreensaver();
         void choosePhoto();
         void addFont();
+        void chargeChanged();
         void editWidgets();
         void addWidget(int type);
         /** The theme changed: build the screen again in its colours. */
@@ -181,6 +182,11 @@ final class SettingsScreen {
         add(column, Ui.gallery(c, face, prefs.getInt("theme", Face.PAPER), actions::addWidget), 6);
 
         column = pages[2];
+        section("Open by itself");
+        card();
+        option("Open when charging", "onCharge", 0, Prefs.ON_CHARGE, actions::chargeChanged);
+        toggle("Close when unplugged", "Only if it opened by itself", "offCharge", true);
+
         section("Power and charging");
         card();
         toggle("Bare clock while charging", "Dim time only at minimum brightness, black after a minute",
@@ -450,7 +456,7 @@ final class SettingsScreen {
     }
 
     private void showPermissions() {
-        permission(overlayRow, false, "Needed for the floating clock");
+        permission(overlayRow, false, "For the floating clock and opening when charging");
         if (installRow != null) permission(installRow, true, "Needed to update from inside the app");
     }
 

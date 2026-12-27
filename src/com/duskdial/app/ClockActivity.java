@@ -1,12 +1,18 @@
 package com.duskdial.app;
 
+import android.Manifest;
 import android.app.Activity;
 import android.app.KeyguardManager;
 import android.content.ActivityNotFoundException;
+import android.content.BroadcastReceiver;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
+import android.net.Uri;
 import android.os.Bundle;
 import android.provider.AlarmClock;
+import android.provider.Settings;
 import android.util.DisplayMetrics;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -134,6 +140,23 @@ public class ClockActivity extends Activity implements ClockView.Listener {
             return v.onApplyWindowInsets(insets);
         });
         if (getIntent().getBooleanExtra("edit", false)) clock.edit(true);
+        if (getIntent().getBooleanExtra("charge", false)) { // opened by itself, so it also leaves by itself
+            setTurnScreenOn(true);
+            registerReceiver(unplugged, new IntentFilter(Intent.ACTION_POWER_DISCONNECTED));
+            listening = true;
+        }
+    }
+
+    private boolean listening;
+    private final BroadcastReceiver unplugged = new BroadcastReceiver() {
+        @Override public void onReceive(Context c, Intent change) {
+            if (prefs.getBoolean("offCharge", true) && !clock.editing()) finish();
+        }
+    };
+
+    @Override protected void onDestroy() {
+        if (listening) unregisterReceiver(unplugged);
+        super.onDestroy();
     }
 
     static void pickFont(Activity from) {
@@ -326,6 +349,16 @@ public class ClockActivity extends Activity implements ClockView.Listener {
             case "Third city":
                 chooseCity(widget, 2);
                 break;
+            case "Allow calendar":
+                allowCalendar();
+                break;
+            case "Allow music":
+                allowMusic();
+                break;
+            case "Clear":
+                prefs.edit().remove("watchFrom").remove("watchSum").apply();
+                clock.refresh();
+                break;
             case "Change event":
                 Sheet.event(this, prefs, clock::refresh);
                 break;
@@ -368,11 +401,45 @@ public class ClockActivity extends Activity implements ClockView.Listener {
                 })).button("Done", true, null).show();
     }
 
+    private static final int CALENDAR = 3;
+
+    private void allowCalendar() {
+        requestPermissions(new String[] {Manifest.permission.READ_CALENDAR}, CALENDAR);
+    }
+
+    @Override public void onRequestPermissionsResult(int request, String[] names, int[] answers) {
+        if (request != CALENDAR || names.length == 0) return;
+        Agenda.forget();
+        clock.refresh();
+        onEdit();
+        // After two refusals Android no longer asks.
+        if (!Agenda.allowed(this) && !shouldShowRequestPermissionRationale(names[0])) {
+            Sheet.ask(this, "Calendar", "Android has turned this off for OpenStandby. Allow Calendar under "
+                    + "Permissions.", "Open settings", () -> startActivity(new Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))));
+        }
+    }
+
+    private void allowMusic() {
+        Sheet.ask(this, "Music", "Android shows what is playing only to apps with notification access. OpenStandby "
+                + "does not read your notifications. If the switch is grey, open App info for OpenStandby, tap the "
+                + "three dots and allow restricted settings.", "Open settings", () -> {
+            try {
+                startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
+            } catch (ActivityNotFoundException e) {
+                Sheet.tell(this, "Music", "This phone has no such setting.");
+            }
+        });
+    }
+
     private void addWidget() {
         Sheet sheet = new Sheet(this, "Add a widget");
         sheet.add(Ui.gallery(this, ClockView.newFace(this), prefs.getInt("theme", Face.PAPER), type -> {
             sheet.close();
             clock.add(type);
+            // Ask at once, as the widget is empty without.
+            if (type == Widget.AGENDA && !Agenda.allowed(this)) allowCalendar();
+            if (type == Widget.MUSIC && !Music.allowed(this)) allowMusic();
         })).show();
     }
 

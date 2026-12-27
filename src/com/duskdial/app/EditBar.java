@@ -55,6 +55,9 @@ final class EditBar {
             case Widget.COUNTDOWN: return new String[] {"Change event"};
             case Widget.ALARM:
             case Widget.SLEEP: return new String[] {"Open alarms"};
+            case Widget.AGENDA: return new String[] {"Allow calendar"};
+            case Widget.MUSIC: return new String[] {"Allow music"};
+            case Widget.STOPWATCH: return new String[] {"Clear"};
             case Widget.PHOTO: return new String[] {"Choose photos"};
             case Widget.FOCUS:
                 return new String[] {"Focus length", "Short break", "Long break", "Skip", "Reset"};
@@ -181,6 +184,8 @@ final class EditBar {
     private static void style(LinearLayout bar, Widget widget, Actions actions) {
         Context c = bar.getContext();
         for (String button : buttons(widget.type)) {
+            if (widget.type == Widget.AGENDA && Agenda.allowed(c)
+                    || widget.type == Widget.MUSIC && Music.allowed(c)) continue;
             bar.addView(chip(c, button, false, v -> actions.action(button)), full(c));
         }
         choices(bar, "Style", widget.styles(), 0, widget.style % widget.styles().length, i -> {

@@ -19,18 +19,19 @@ final class Widget {
             "Moon", "Focus timer", "Note", "Calendar", "Sleep left", "Full in", "Charge power",
             "Battery heat", "Photo",
             "Year gone", "Day gone", "Week number", "Weekend", "Free space", "Big date", "Week strip",
-            "City dial", "Year in dots", "Month gone", "Greeting", "Battery bar", "World clocks", "New year"};
+            "City dial", "Year in dots", "Month gone", "Greeting", "Battery bar", "World clocks", "New year",
+            "Agenda", "Music", "Quote", "Stopwatch"};
     static final int CLOCK = 0, DATE = 1, BATTERY = 2, ALARM = 3, COUNTDOWN = 4, CITY = 5, MOON = 6,
             FOCUS = 7, NOTE = 8, CALENDAR = 9, SLEEP = 10, FULL = 11, WATTS = 12, HEAT = 13, PHOTO = 14,
             YEAR = 15, DAY = 16, WEEK = 17, WEEKEND = 18, STORAGE = 19,
             BIG_DATE = 20, STRIP = 21, DIAL = 22, DOTS = 23, MONTH = 24, GREETING = 25, BAR = 26,
-            WORLD = 27, NEW_YEAR = 28;
+            WORLD = 27, NEW_YEAR = 28, AGENDA = 29, MUSIC = 30, QUOTE = 31, STOPWATCH = 32;
     static final String[] CALENDAR_STYLES = {"Card", "Open"};
     static final String[] PHOTO_STYLES = {"Rounded", "Circle"};
     static final String[] CLOCK_STYLES = {"Bubble", "Tall", "Flip", "Pixel", "Thin", "Analog",
-            "Float", "Solar", "Rings", "Words", "Dots"};
+            "Float", "Solar", "Rings", "Words", "Dots", "LCD", "Neon", "Roman"};
     static final int BUBBLE = 0, TALL = 1, FLIP = 2, PIXEL = 3, THIN = 4, ANALOG = 5, FLOAT = 6,
-            SOLAR = 7, RINGS = 8, WORDS = 9, MATRIX = 10;
+            SOLAR = 7, RINGS = 8, WORDS = 9, MATRIX = 10, LCD = 11, NEON = 12, ROMAN = 13;
     static final String[] STYLES = {"Pill", "Ring", "Block", "Text"};
     static final int PILL = 0, RING = 1, BLOCK = 2, TEXT = 3;
     static final String[] COLORS = {"Auto color", "Color 1", "Color 2", "Color 3", "Color 4"};
@@ -86,6 +87,9 @@ final class Widget {
             case MOON: return new String[][] {{"Value", "Percent", "Phase"}, label};
             case WORLD: return new String[][] {time};
             case STRIP: return new String[][] {{"Week starts", "Monday", "Sunday"}};
+            case AGENDA: return new String[][] {{"When locked", "Times only", "Titles too"}, time};
+            case QUOTE: return new String[][] {{"A new one", "Daily", "Hourly"}};
+            case MUSIC:
             case BIG_DATE:
             case DIAL:
             case DOTS:
@@ -102,10 +106,10 @@ final class Widget {
         int now = style % CLOCK_STYLES.length;
         switch (i) {
             case 0:
-            case 2: return now != ANALOG && now != WORDS;
+            case 2: return now != ANALOG && now != ROMAN && now != WORDS;
             case 1: return now != SOLAR && now != WORDS;
             case 3: return now == BUBBLE || now == TALL || now == PIXEL || now == THIN
-                    || now == MATRIX;
+                    || now == MATRIX || now == LCD || now == NEON;
             default: return now == BUBBLE;
         }
     }
@@ -131,7 +135,7 @@ final class Widget {
     /** Drawn in a way of its own, rather than as a pill, ring, block or text. */
     boolean special() {
         return type == CALENDAR || type == BIG_DATE || type == STRIP || type == DIAL || type == DOTS
-                || type == BAR || type == WORLD;
+                || type == BAR || type == WORLD || type == AGENDA || type == MUSIC || type == QUOTE;
     }
 
     /** Left out when the phone is held the other way. */
@@ -175,7 +179,7 @@ final class Widget {
     }
 
     boolean hasFont() {
-        return type == CLOCK ? style != PIXEL && style != ANALOG && style != MATRIX : type != PHOTO;
+        return type == CLOCK ? style != PIXEL && style != ANALOG && style != MATRIX && style != LCD : type != PHOTO;
     }
 
     boolean hasFill() {
@@ -218,7 +222,7 @@ final class Widget {
         if (type == BATTERY || type == MOON || type == WATTS || type == HEAT
                 || type == YEAR || type == DAY || type == STORAGE || type == MONTH
                 || type == NEW_YEAR) w.style = RING;
-        if (type == GREETING) w.style = TEXT;
+        if (type == GREETING || type == STOPWATCH) w.style = TEXT;
         if (type == CALENDAR || type == PHOTO) w.scale = w.pscale = 1.4f;
         return w;
     }

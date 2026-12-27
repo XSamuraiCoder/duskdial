@@ -162,7 +162,7 @@ final class ClockView extends View {
             eco = now;
             extreme = extremeCharging(battery());
             int minutes = blankMinutes();
-            blank = eco && minutes > 0 && !state.editing && !Pomodoro.running(prefs)
+            blank = eco && minutes > 0 && !state.editing && !Pomodoro.running(prefs) && prefs.getLong("watchFrom", 0) == 0
                     && SystemClock.uptimeMillis() - savingSince >= minutes * 60_000L;
             infoAt = 0;
             watchLight();
@@ -278,6 +278,7 @@ final class ClockView extends View {
         long ms = System.currentTimeMillis();
         if (!eco) return 1000 - ms % 1000;
         long wait = 60_000 - ms % 60_000;
+        if (!extreme && has(Widget.STOPWATCH) && prefs.getLong("watchFrom", 0) != 0) return 1000 - ms % 1000;
         if (Pomodoro.running(prefs)) {
             if (!extreme && has(Widget.FOCUS)) return 1000 - ms % 1000;
             wait = Math.min(wait, Pomodoro.left(prefs) + 50);
@@ -595,6 +596,7 @@ final class ClockView extends View {
         removeCallbacks(tick);
         removeCallbacks(frame);
         light.stop();
+        if (music != null) music.stop();
         super.onDetachedFromWindow();
     }
 
@@ -655,6 +657,10 @@ final class ClockView extends View {
         state.focusStep = Pomodoro.step(prefs);
         state.focusDone = prefs.getInt("pomoDone", 0);
 
+        long from = prefs.getLong("watchFrom", 0);
+        state.watchRunning = from != 0;
+        state.watch = prefs.getLong("watchSum", 0) + (from == 0 ? 0 : Math.max(0, System.currentTimeMillis() - from));
+
         // These ask other processes, so not on every animation frame.
         if (state.millis - infoAt < 1000) return;
         infoAt = state.millis;
@@ -669,6 +675,18 @@ final class ClockView extends View {
         state.extreme = power != null && plugged(battery)
                 && Boolean.TRUE.equals(Prefs.systemExtreme(c));
         measure(c, battery);
+        if (attached && has(Widget.AGENDA)) {
+            state.locked = locked();
+            state.agendaAllowed = Agenda.allowed(c);
+            state.events = state.agendaAllowed ? Agenda.next(c, this::refresh) : new ArrayList<>();
+        }
+        if (attached && has(Widget.MUSIC)) {
+            state.musicAllowed = Music.allowed(c);
+            if (music == null) music = new Music(c, this::refreshMusic);
+            state.music = state.musicAllowed ? music.now() : null;
+        } else if (music != null) {
+            music.stop();
+        }
         state.freeBytes = c.getFilesDir().getUsableSpace();
         state.totalBytes = c.getFilesDir().getTotalSpace();
         AlarmManager alarms = c.getSystemService(AlarmManager.class);
@@ -774,7 +792,7 @@ final class ClockView extends View {
     private boolean restless() {
         for (Widget w : state.widgets) {
             if (w.type == Widget.CLOCK && (w.style == Widget.FLOAT || w.option(3) == 1 && w.applies(3)
-                    || w.style == Widget.ANALOG && (w.option(1) == 1 || w.option(1) == 0 && state.seconds))) {
+                    || (w.style == Widget.ANALOG || w.style == Widget.ROMAN) && (w.option(1) == 1 || w.option(1) == 0 && state.seconds))) {
                 return true;
             }
         }
@@ -917,13 +935,8 @@ final class ClockView extends View {
         for (int i = widgets.size() - 1; i >= 0; i--) { // topmost first
             Widget w = widgets.get(i);
             RectF b = w.bounds;
-            boolean wide = getWidth() > getHeight();
-            // Turn the touch back the way the widget was turned, about the same point.
-            float cx = getWidth() * (wide ? w.x : w.px), cy = getHeight() * (wide ? w.y : w.py);
-            double angle = Math.toRadians(-w.turn(wide));
-            float dx = x - cx, dy = y - cy;
-            float tx = cx + (float) (dx * Math.cos(angle) - dy * Math.sin(angle));
-            float ty = cy + (float) (dx * Math.sin(angle) + dy * Math.cos(angle));
+            float[] p = unturned(w, x, y);
+            float tx = p[0], ty = p[1];
             if (!b.isEmpty() && tx > b.left - pad && tx < b.right + pad && ty > b.top - pad
                     && ty < b.bottom + pad) return w;
         }
@@ -1022,12 +1035,34 @@ final class ClockView extends View {
         return best >= 0 ? best : position;
     }
 
+    /** Turns a touch back the way the widget was turned, about the same point. */
+    private float[] unturned(Widget w, float x, float y) {
+        boolean wide = getWidth() > getHeight();
+        float cx = getWidth() * (wide ? w.x : w.px), cy = getHeight() * (wide ? w.y : w.py);
+        double angle = Math.toRadians(-w.turn(wide));
+        float dx = x - cx, dy = y - cy;
+        return new float[] {cx + (float) (dx * Math.cos(angle) - dy * Math.sin(angle)),
+                cy + (float) (dx * Math.sin(angle) + dy * Math.cos(angle))};
+    }
+
     private void tap(float x, float y) {
         Widget hit = at(x, y);
         if (hit != null && hit.type == Widget.FOCUS && state.widgets.contains(hit)) { // the timer starts and pauses where it is
             Pomodoro.toggle(prefs);
             performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
             timerChanged();
+        } else if (hit != null && hit.type == Widget.STOPWATCH && state.widgets.contains(hit)) {
+            toggleWatch();
+            performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+            restart();
+            invalidate();
+        } else if (hit != null && hit.type == Widget.MUSIC && state.music != null && state.widgets.contains(hit)) {
+            float[] p = unturned(hit, x, y);
+            RectF b = hit.bounds;
+            float across = ((p[0] - b.left) / b.width() - Face.KEYS_LEFT) / (1 - Face.KEYS_LEFT);
+            boolean keys = across > 0 && (p[1] - b.top) / b.height() > Face.KEYS_TOP - 0.08f;
+            music.press(!keys ? 0 : across < 1 / 3f ? -1 : across < 2 / 3f ? 0 : 1);
+            performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
         } else if (listener != null) {
             listener.onTap();
         }
@@ -1089,6 +1124,20 @@ final class ClockView extends View {
             }
         });
         slide.start();
+    }
+
+    private Music music;
+
+    /** Told of every change by the player itself, so it need not be asked. */
+    private void refreshMusic() {
+        if (attached && !hidden) refresh();
+    }
+
+    /** Starts or pauses the stopwatch. */
+    private void toggleWatch() {
+        long from = prefs.getLong("watchFrom", 0), now = System.currentTimeMillis();
+        prefs.edit().putLong("watchFrom", from == 0 ? now : 0)
+                .putLong("watchSum", prefs.getLong("watchSum", 0) + (from == 0 ? 0 : Math.max(0, now - from))).apply();
     }
 
     void refresh() {

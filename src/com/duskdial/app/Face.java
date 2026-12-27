@@ -41,6 +41,14 @@ final class Face {
             new Theme("Rose", 0xFF3A0F22, 0xFF12040A, 0xFFFFB3C7, 0xFFFFE3EA, 0xFFFFB8CC, 0xFFFF8CAB, 0xFFF0628C),
             new Theme("Terminal", 0xFF000000, 0xFF000000, 0xFF39D353, 0xFF7CFF8E, 0xFF5CEB70, 0xFF39D353, 0xFF26A641),
             new Theme("Ice", 0xFFE8F1F8, 0xFFC5D6E8, 0xFF1D3557, 0xFF14213D, 0xFF1D3557, 0xFF2F4B75, 0xFF456392),
+            new Theme("Ember", 0xFF1A0703, 0xFF000000, 0xFFFFA15C, 0xFFFFD9A0, 0xFFFFB061, 0xFFFF8238, 0xFFF2551F),
+            new Theme("Forest", 0xFF0C2415, 0xFF040B06, 0xFFA9D18E, 0xFFE9F5DC, 0xFFBFDCA4, 0xFF8FBF72, 0xFF5E9950),
+            new Theme("Grape", 0xFF2A0F45, 0xFF0C0416, 0xFFD0A6FF, 0xFFF3E6FF, 0xFFD9B5FF, 0xFFB980FF, 0xFF9A55F0),
+            new Theme("Slate", 0xFF27303A, 0xFF12171C, 0xFFB8C7D6, 0xFFF0F4F8, 0xFFCDD8E3, 0xFFA7B8C9, 0xFF8599AD),
+            new Theme("Peach", 0xFFFFD9C2, 0xFFF7B8A0, 0xFF6B2E1F, 0xFF5A2417, 0xFF6B2E1F, 0xFF803B2A, 0xFF964A37),
+            new Theme("Cyber", 0xFF0A0014, 0xFF000000, 0xFF00F0FF, 0xFFFF2BD6, 0xFFB14CFF, 0xFF4C7DFF, 0xFF00F0FF),
+            new Theme("Gold", 0xFF000000, 0xFF000000, 0xFFD9B45B, 0xFFFBEBB8, 0xFFEBCF85, 0xFFD9B45B, 0xFFB98E34),
+            new Theme("Sky", 0xFF3E8EDB, 0xFFA5D4F5, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFF4FAFF, 0xFFE6F3FF, 0xFFD6EBFF),
     };
 
     /** How long the change of a minute takes. */
@@ -73,6 +81,11 @@ final class Face {
         int strength = 2;           // of animations left on Auto: 0 none, 1 a soft fade, 2 smooth springs, 3 each its own
         boolean arrive = true, change = true; // whether those on Auto play at all
         float speed = 1;            // of animations
+        java.util.List<Agenda.Event> events = java.util.Collections.emptyList();
+        boolean agendaAllowed = true, musicAllowed = true, locked;
+        Music.Now music;            // null when nothing is
+        long watch;                 // on the stopwatch, in milliseconds
+        boolean watchRunning;
         String font = "";           // for widgets with none of their own; see Face.named
         float sceneSpeed = 1, backdrop = 1; // the screensaver's pace, and how bright it is
         boolean shine = true;       // digits lit from above
@@ -403,10 +416,12 @@ final class Face {
                     boxH = boxH * 0.48f + paint.getTextSize() * 0.8f;
                 }
                 break;
+            case Widget.ROMAN:
             case Widget.ANALOG: {
                 float r = u * 0.38f * grown;
                 boxW = boxH = r * 2;
-                analog(c, s, cx, cy, r);
+                analog(c, s, cx, cy, r,
+                        widget.style % Widget.CLOCK_STYLES.length == Widget.ROMAN);
                 break;
             }
             case Widget.FLOAT: {
@@ -436,6 +451,20 @@ final class Face {
                 float size = Math.min(boxH * 0.36f, boxW * 0.2f);
                 boxW = words(c, spoken(s.now), spoken(before), cx, cy, size);
                 boxH = size * 3;
+                break;
+            }
+            case Widget.LCD:
+            case Widget.NEON: {
+                boolean neon = widget.style % Widget.CLOCK_STYLES.length == Widget.NEON;
+                if (wide) {
+                    boxH = tubes(c, time, old, cx, cy, boxW, boxH, 0, neon);
+                    boxW = rowWidth;
+                } else {
+                    float tall = tubes(c, hh, oldH, cx, cy - boxH * 0.26f, boxW, boxH * 0.44f, 0, neon);
+                    tubes(c, mm, oldM, cx, cy + boxH * 0.26f, boxW, boxH * 0.44f, 2, neon);
+                    boxH = boxH * 0.52f + tall;
+                    boxW = rowWidth;
+                }
                 break;
             }
             case Widget.MATRIX:
@@ -469,13 +498,123 @@ final class Face {
         // Stacked digits and flip cards have no room for seconds in line: small, underneath.
         int style = widget.style % Widget.CLOCK_STYLES.length;
         if (s.seconds && (style == Widget.FLIP || style == Widget.FLOAT
-                || !wide && (style < Widget.ANALOG || style == Widget.MATRIX))) {
+                || !wide && (style < Widget.ANALOG || style == Widget.MATRIX || style == Widget.LCD
+                || style == Widget.NEON))) {
             float size = u * 0.08f * grown;
             label(c, two(s.now.get(Calendar.SECOND)), cx, widget.bounds.bottom + size * 0.75f, size,
                     ink[3], round, boxW);
             widget.bounds.bottom += size * 1.3f;
         }
     }
+
+    /** A row of LCD digits, or of neon ones. Returns how tall it is; its width is in rowWidth. */
+    private float tubes(Canvas c, String text, String old, float cx, float cy, float maxW, float maxH, int color,
+            boolean neon) {
+        float digit = 0.74f, dots = 0.3f; // widths, for a height of 1
+        if (neon) {
+            paint.setTypeface(font(round));
+            paint.setTextAlign(Paint.Align.CENTER);
+            paint.setTextSize(100);
+            paint.getTextBounds("0", 0, 1, bounds);
+            digit = digitWidth() * 1.04f / bounds.height();
+            dots = paint.measureText(":") * 1.04f / bounds.height();
+        }
+        float total = 0;
+        for (char ch : text.toCharArray()) total += ch == ':' ? dots : digit;
+        float tall = Math.min(maxH, maxW / total), x = cx - total * tall / 2;
+        rowWidth = total * tall;
+        if (neon) paint.setTextSize(100 * tall / bounds.height());
+        for (int i = 0; i < text.length(); i++) {
+            char ch = text.charAt(i), was = old.charAt(i);
+            float wide = (ch == ':' ? dots : digit) * tall, on = ch == ':' ? colon : 1;
+            if (intro < 1) { // neon stutters into life; an LCD just comes on
+                float t = arrival(0.13f);
+                on *= !neon ? smooth(t) : t <= 0 ? 0 : t < 0.7f && (int) (t * 17 + i) % 3 == 0 ? 0.15f : clamp(t * 1.6f);
+            }
+            float e = roll >= 1 || ch == was ? 1 : smooth(roll);
+            int one = ink[Math.min(color, 3)];
+            if (neon) {
+                if (e < 1) glow(c, was, x + wide / 2, cy + tall / 2, tall, one, on * (1 - e));
+                glow(c, ch, x + wide / 2, cy + tall / 2, tall, one, on * e);
+            } else {
+                segments(c, ch, was, x, cy - tall / 2, tall, one, on, e);
+            }
+            x += wide;
+            if (ch != ':') color++;
+        }
+        paint.setAlpha(255);
+        return tall;
+    }
+
+    /** One neon character: a bent tube with light around it. */
+    private void glow(Canvas c, char ch, float x, float base, float tall, int color, float on) {
+        if (ch == ' ' || on <= 0.01f) return;
+        Path glyph = new Path(), tube = new Path();
+        paint.getTextPath(String.valueOf(ch), 0, 1, x, base, glyph);
+        if (!tube.op(glyph, new Path(), Path.Op.UNION)) tube = glyph;
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeJoin(Paint.Join.ROUND);
+        paint.setColor(color);
+        paint.setAlpha((int) (255 * on));
+        paint.setStrokeWidth(tall * 0.035f);
+        if (!outline) paint.setShadowLayer(tall * 0.11f, 0, 0, color & 0x00FFFFFF | (int) (230 * on) << 24);
+        c.drawPath(tube, paint);
+        paint.clearShadowLayer();
+        paint.setStrokeWidth(tall * 0.012f); // the hot middle
+        paint.setColor(mix(color | 0xFF000000, 0xFFFFFFFF, theme == NIGHT ? 0.1f : 0.75f));
+        paint.setAlpha((int) (255 * on));
+        c.drawPath(tube, paint);
+        paint.setStyle(Paint.Style.FILL);
+    }
+
+    // Which bars make each number, from the top clockwise, then the middle one: bit 0 is the top.
+    private static final int[] SEGMENTS = {0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F};
+    private static final float[][] BARS = {{0, 0, 1, 0}, {1, 0, 1, 1}, {1, 1, 1, 2}, {0, 2, 1, 2}, {0, 1, 0, 2},
+            {0, 0, 0, 1}, {0, 1, 1, 1}};
+
+    private void segments(Canvas c, char ch, char was, float left, float top, float tall, int color, float on, float e) {
+        float half = tall * 0.055f, lean = -0.07f;
+        paint.setColor(color);
+        c.save();
+        c.translate(left + tall * 0.14f, top + half); // clear of its neighbours, and leaning like a real one
+        c.skew(lean, 0);
+        c.translate(tall * 0.035f, 0);
+        if (ch == ':') {
+            paint.setAlpha((int) (255 * on));
+            for (int i = 1; i < 3; i++) {
+                float y = (tall - 2 * half) * i / 3;
+                c.drawRect(-half, y - half, half, y + half, paint);
+            }
+        } else {
+            float w = tall * 0.46f, h = (tall - 2 * half) / 2;
+            int bits = ch == ' ' ? 0 : SEGMENTS[ch - '0'], before = was == ' ' ? 0 : SEGMENTS[was - '0'];
+            for (int i = 0; i < 7; i++) {
+                float lit = ((bits >> i & 1) * e + (before >> i & 1) * (1 - e)) * on;
+                if (outline && lit < 0.01f) continue;
+                paint.setAlpha((int) (outline ? 255 * lit : 14 + 241 * lit)); // unlit bars can just be seen
+                float[] b = BARS[i];
+                bar(c, b[0] * w, b[1] * h, b[2] * w, b[3] * h, half);
+            }
+        }
+        c.restore();
+    }
+
+    /** A bar with pointed ends, a hair short of the points it runs between. */
+    private void bar(Canvas c, float x1, float y1, float x2, float y2, float half) {
+        boolean flat = y1 == y2;
+        float gap = half * 0.18f, a = (flat ? x1 : y1) + gap, z = (flat ? x2 : y2) - gap, m = flat ? y1 : x1;
+        float[] along = {a, a + half, z - half, z, z - half, a + half}, off = {0, -half, -half, 0, half, half};
+        Path p = new Path();
+        for (int i = 0; i < 6; i++) {
+            float x = flat ? along[i] : m + off[i], y = flat ? m + off[i] : along[i];
+            if (i == 0) p.moveTo(x, y);
+            else p.lineTo(x, y);
+        }
+        p.close();
+        c.drawPath(p, paint);
+    }
+
+    private static final String[] ROMAN = {"XII", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI"};
 
     // Five dots across and seven down: each number is a row, its highest bit on the left.
     private static final int[][] MATRIX = {{14, 17, 19, 21, 25, 17, 14}, {4, 12, 4, 4, 4, 4, 14},
@@ -850,7 +989,7 @@ final class Face {
         c.restore();
     }
 
-    private void analog(Canvas c, State s, float cx, float cy, float r) {
+    private void analog(Canvas c, State s, float cx, float cy, float r, boolean roman) {
         for (int i = 0; i < 60; i++) {
             boolean big = i % 5 == 0;
             // The marks appear one after another; each minute a ripple runs once around them.
@@ -859,6 +998,16 @@ final class Face {
             else if (shown <= 0) break;
             float ripple = roll >= 1 || change != Widget.OWN ? 0 : clamp(1 - Math.abs(i - (roll * 72 - 6)) / 6);
             float length = ((big ? 0.11f : 0.04f) + 0.09f * ripple) * shown;
+            if (roman && big) {
+                double a = Math.toRadians(i * 6);
+                Typeface chosen = font;
+                if (font == null) font = FONTS[5];
+                int solid = ink[1] & 0x00FFFFFF | (int) (255 * shown) << 24;
+                label(c, ROMAN[i / 5], cx + r * 0.84f * (float) Math.sin(a), cy - r * 0.84f * (float) Math.cos(a),
+                        r * (0.17f + 0.05f * ripple), solid, round, r * 0.4f);
+                font = chosen;
+                continue;
+            }
             hand(c, cx, cy, i * 6, r * (1 - length), r, r * ((big ? 0.03f : 0.008f) + 0.014f * ripple),
                     big ? ink[1] : ink[3]);
         }
@@ -866,7 +1015,7 @@ final class Face {
         // The hands swing round from twelve and settle.
         float swing = intro >= 1 ? 1 : spring(clamp(intro * 1.3f - 0.3f));
         hand(c, cx, cy, (s.now.get(Calendar.HOUR) + min / 60f) * 30 * swing, 0, r * 0.52f, r * 0.085f, ink[0]);
-        hand(c, cx, cy, min * 6 * swing, 0, r * 0.78f, r * 0.055f, ink[2]);
+        hand(c, cx, cy, min * 6 * swing, 0, r * (roman ? 0.66f : 0.78f), r * 0.055f, ink[2]);
         float second = s.now.get(Calendar.SECOND) + (s.motion ? s.now.get(Calendar.MILLISECOND) / 1000f : 0);
         if (s.seconds) hand(c, cx, cy, second * 6 * swing, -r * 0.12f, r * 0.84f, r * 0.015f, theme.accent);
         paint.setColor(theme.accent);
@@ -960,6 +1109,14 @@ final class Face {
                 value = left + (left == 1 ? " day" : " days");
                 caption = "to " + (now.get(Calendar.YEAR) + 1);
                 done = 1 - left / 366f;
+                break;
+            }
+            case Widget.STOPWATCH: {
+                long run = s.watch / 1000;
+                value = run >= 3600 ? run / 3600 + ":" + two((int) (run / 60 % 60)) + ":" + two((int) (run % 60))
+                        : run / 60 + ":" + two((int) (run % 60));
+                caption = s.watchRunning ? "running" : run == 0 ? "start" : "paused";
+                done = run % 60 / 60f;
                 break;
             }
             case Widget.DAY:
@@ -1187,6 +1344,9 @@ final class Face {
             case Widget.DIAL: halfW = halfH = k * 0.15f; break;
             case Widget.DOTS: halfW = k * 0.31f; halfH = k * 0.14f; break;
             case Widget.BAR: halfW = k * 0.2f; halfH = k * 0.065f; break;
+            case Widget.AGENDA: halfW = k * 0.3f; halfH = k * 0.155f; break;
+            case Widget.MUSIC: halfW = k * 0.3f; halfH = k * 0.105f; break;
+            case Widget.QUOTE: halfW = k * 0.3f; halfH = k * 0.12f; break;
             default: halfW = k * 0.24f; halfH = k * 0.16f;
         }
         box.set(cx - halfW, cy - halfH, cx + halfW, cy + halfH);
@@ -1286,6 +1446,15 @@ final class Face {
                 }
                 break;
             }
+            case Widget.AGENDA: agenda(c, s, widget, box, color); break;
+            case Widget.MUSIC: music(c, s, box, color); break;
+            case Widget.QUOTE: {
+                long hours = (s.now.getTimeInMillis() + s.now.get(Calendar.ZONE_OFFSET)
+                        + s.now.get(Calendar.DST_OFFSET)) / 3_600_000;
+                long turn = widget.option(0) == 1 ? hours : hours / 24;
+                paragraph(c, QUOTES[(int) (turn * 7 % QUOTES.length)], cx, cy, halfW * 1.8f, halfH * 1.6f, color);
+                break;
+            }
             default: { // world clocks
                 String[] zones = widget.text.split("\\|");
                 float row = halfH * 1.84f / Math.max(1, zones.length);
@@ -1303,6 +1472,150 @@ final class Face {
                             y, row * 0.52f, color, true, halfW * 0.7f);
                 }
             }
+        }
+    }
+
+    private void agenda(Canvas c, State s, Widget widget, RectF box, int color) {
+        float cx = box.centerX(), cy = box.centerY(), halfW = box.width() / 2, row = box.height() * 0.3f;
+        if (!s.agendaAllowed || s.events.isEmpty()) {
+            paragraph(c, s.agendaAllowed ? "Nothing coming up this week" : "To see your calendar, edit this widget "
+                    + "and tap Allow calendar", cx, cy, halfW * 1.7f, box.height() * 0.6f, color);
+            return;
+        }
+        boolean h24 = widget.option(1) == 0 ? s.h24 : widget.option(1) == 2;
+        int count = Math.min(3, s.events.size());
+        for (int i = 0; i < count; i++) {
+            Agenda.Event event = s.events.get(i);
+            float t = intro < 1 ? settle(clamp(intro * 1.5f - i * 0.2f)) : 1;
+            float y = cy + (i - (count - 1) / 2f) * row + (1 - t) * row * 0.5f;
+            paint.setColor(theme == NIGHT || event.color == 0 ? color : event.color | 0xFF000000);
+            float bar = halfW * 0.018f;
+            c.drawRoundRect(box.left + halfW * 0.1f, y - row * 0.32f, box.left + halfW * 0.1f + bar * 2,
+                    y + row * 0.32f, bar, bar, paint);
+            // On the lock screen anyone can read it.
+            String title = s.locked && widget.option(0) == 0 ? "Busy" : event.title;
+            side(c, cut(title, row * 0.34f, halfW * 1.05f), box.left + halfW * 0.22f, y, row * 0.34f, color, false,
+                    halfW * 1.1f);
+            side(c, when(event, s.now, h24), box.right - halfW * 0.1f, y, row * 0.36f, color, true, halfW * 0.6f);
+        }
+    }
+
+    private static String when(Agenda.Event event, Calendar now, boolean h24) {
+        Calendar at = (Calendar) now.clone();
+        at.setTimeInMillis(event.begin);
+        boolean today = event.begin <= now.getTimeInMillis()
+                || at.get(Calendar.DAY_OF_YEAR) == now.get(Calendar.DAY_OF_YEAR);
+        if (today && !event.allDay && event.begin <= now.getTimeInMillis()) return "Now";
+        String day = today ? "" : String.format(Locale.getDefault(), "%ta", at);
+        if (event.allDay) return today ? "Today" : day;
+        String time = hours(at, h24) + ":" + two(at.get(Calendar.MINUTE));
+        return today ? time : day + " " + time;
+    }
+
+    /** The start of a text, as much as fits, in the smaller typeface. */
+    private String cut(String text, float size, float room) {
+        paint.setTypeface(font(medium));
+        paint.setTextSize(size);
+        if (paint.measureText(text) <= room) return text;
+        int fits = paint.breakText(text, true, room - paint.measureText("\u2026"), null);
+        return text.substring(0, Math.max(0, fits)).trim() + "\u2026";
+    }
+
+    /** Where the buttons of the music widget begin, as parts of its width and height. */
+    static final float KEYS_LEFT = 0.36f, KEYS_TOP = 0.56f;
+
+    private void music(Canvas c, State s, RectF box, int color) {
+        if (s.music == null) {
+            paragraph(c, s.musicAllowed ? "Nothing playing" : "To see your music, edit this widget and tap "
+                    + "Allow music", box.centerX(), box.centerY(), box.width() * 0.85f, box.height() * 0.6f, color);
+            return;
+        }
+        float in = box.height() * 0.1f, side = box.height() - 2 * in;
+        RectF art = new RectF(box.left + in, box.top + in, box.left + in + side, box.bottom - in);
+        float corner = side * 0.14f;
+        if (s.music.art != null && theme != NIGHT && !outline) {
+            Bitmap b = s.music.art;
+            float scale = Math.max(side / b.getWidth(), side / b.getHeight());
+            Matrix fit = new Matrix();
+            fit.setScale(scale, scale);
+            fit.postTranslate(art.centerX() - b.getWidth() * scale / 2, art.centerY() - b.getHeight() * scale / 2);
+            BitmapShader picture = new BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+            picture.setLocalMatrix(fit);
+            paint.setColor(0xFFFFFFFF);
+            paint.setFilterBitmap(true);
+            paint.setShader(picture);
+            c.drawRoundRect(art, corner, corner, paint);
+            paint.setShader(null);
+        } else { // a note stands in for the cover
+            paint.setColor(color & 0x00FFFFFF | 0x33000000);
+            c.drawRoundRect(art, corner, corner, paint);
+            paint.setColor(color);
+            float x = art.centerX(), y = art.centerY(), r = side * 0.1f;
+            c.drawCircle(x - r * 1.5f, y + r * 1.8f, r, paint);
+            c.drawCircle(x + r * 1.7f, y + r * 1.3f, r, paint);
+            polygon(c, x, y, r, -0.9f, 1.8f, -0.9f, -2.2f, 2.7f, -2.9f, 2.7f, 1.3f, 2.1f, 1.3f, 2.1f, -1.5f, -0.3f, -1,
+                    -0.3f, 1.8f);
+        }
+        float left = box.left + box.width() * KEYS_LEFT, room = box.right - in - left;
+        float big = box.height() * 0.17f, small = box.height() * 0.13f;
+        side(c, cut(s.music.title, big, room), left, box.top + box.height() * 0.2f, big, color, false, room);
+        side(c, cut(s.music.artist, small, room), left, box.top + box.height() * 0.38f, small,
+                color & 0x00FFFFFF | 0xB0000000, false, room);
+        float y = box.top + box.height() * 0.66f, r = box.height() * 0.1f, step = room / 3;
+        paint.setColor(color);
+        for (int i = 0; i < 3; i++) {
+            float x = left + step * (i + 0.5f);
+            if (i == 1 && s.music.playing) {
+                c.drawRoundRect(x - r * 0.8f, y - r, x - r * 0.2f, y + r, r * 0.15f, r * 0.15f, paint);
+                c.drawRoundRect(x + r * 0.2f, y - r, x + r * 0.8f, y + r, r * 0.15f, r * 0.15f, paint);
+            } else if (i == 1) {
+                polygon(c, x, y, r, -0.7f, -1, 1, 0, -0.7f, 1);
+            } else {
+                int way = i == 0 ? -1 : 1;
+                polygon(c, x, y, r * 0.75f, -0.9f * way, -0.9f, 0.6f * way, 0, -0.9f * way, 0.9f);
+                polygon(c, x, y, r * 0.75f, 0.6f * way, -0.9f, 0.95f * way, -0.9f, 0.95f * way, 0.9f, 0.6f * way, 0.9f);
+            }
+        }
+        float line = box.bottom - in * 1.2f, thick = box.height() * 0.025f;
+        paint.setColor(color & 0x00FFFFFF | 0x40000000);
+        c.drawRoundRect(left, line - thick, left + room, line, thick, thick, paint);
+        paint.setColor(color);
+        c.drawRoundRect(left, line - thick, left + room * s.music.done(), line, thick, thick, paint);
+    }
+
+    // Sayings with no known author, so none is named.
+    private static final String[] QUOTES = {"Slow is smooth, and smooth is fast.", "Little by little, a little becomes a lot.",
+            "Well begun is half done.", "Many hands make light work.", "Still waters run deep.",
+            "Fall seven times, stand up eight.", "Measure twice, cut once.", "A smooth sea never made a skilled sailor.",
+            "This too shall pass.", "Where there is a will, there is a way.", "Better late than never.",
+            "Every cloud has a silver lining.", "Practice makes perfect.", "Tomorrow is another day.",
+            "Great oaks from little acorns grow.", "Look before you leap.", "Rest is part of the work.",
+            "The early bird catches the worm.", "Many a little makes a mickle.", "Actions speak louder than words.",
+            "One step at a time.", "Good things come to those who wait.", "Make hay while the sun shines."};
+
+    /** Text over as many lines as it takes to be largest within this space. */
+    private void paragraph(Canvas c, String text, float cx, float cy, float wide, float tall, int color) {
+        paint.setTypeface(font(medium));
+        java.util.List<String> lines = new java.util.ArrayList<>();
+        float size = tall * 0.42f;
+        for (; size > tall * 0.1f; size *= 0.92f) {
+            paint.setTextSize(size);
+            lines.clear();
+            String line = "";
+            for (String word : text.split(" ")) {
+                String longer = line.isEmpty() ? word : line + " " + word;
+                if (!line.isEmpty() && paint.measureText(longer) > wide) {
+                    lines.add(line);
+                    line = word;
+                } else {
+                    line = longer;
+                }
+            }
+            lines.add(line);
+            if (lines.size() * size * 1.25f <= tall) break;
+        }
+        for (int i = 0; i < lines.size(); i++) {
+            label(c, lines.get(i), cx, cy + (i - (lines.size() - 1) / 2f) * size * 1.25f, size, color, medium, wide);
         }
     }
 

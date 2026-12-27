@@ -86,6 +86,7 @@ final class Settings {
             @Override public void setScreensaver() { }
             @Override public void choosePhoto() { }
             @Override public void addFont() { }
+            @Override public void chargeChanged() { }
             @Override public void editWidgets() { }
             @Override public void addWidget(int type) { }
             @Override public void restyle() { }

@@ -119,6 +119,14 @@ final class BlockArt {
                 solid();
                 moon(0, 0, .85f, done, flag);
                 break;
+            case Widget.STOPWATCH:
+                faint();
+                dot(0, .15f, .75f);
+                solid();
+                round(-.2f, -.98f, .2f, -.8f, .05f);
+                line(0, .15f, (float) Math.sin(done * 2 * Math.PI) * .5f,
+                        .15f - (float) Math.cos(done * 2 * Math.PI) * .5f, .12f);
+                break;
             case Widget.FOCUS: // a tomato timer
                 faint();
                 dot(0, .15f, .75f);
