@@ -3,7 +3,7 @@
 Duskdial collects no data, has no accounts, ads or analytics.
 
 - Photos you pick are copied into the app's own storage and stay on your phone.
-- The light sensor is read on the phone, only to decide when to dim.
+- The light sensor is read on the phone, only to set the clock's brightness and decide when to dim.
 - The next alarm time is read from Android only to show it on screen.
 - The version from GitHub checks for updates by requesting the latest release from api.github.com,
   each time you open the app or when you ask, and downloads it from GitHub if you accept. GitHub sees your IP

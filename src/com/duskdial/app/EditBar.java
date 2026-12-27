@@ -53,9 +53,8 @@ final class EditBar {
         Context c = bar.getContext();
         // Keep the place in the list when the same thing is rebuilt.
         View old = bar.findViewWithTag("scroll");
-        Object shown = old == null ? null : ((View) old.getParent()).getTag();
-        int scrolled = shown == widget || shown == null && widget == null ? old == null ? 0
-                : old.getScrollY() : 0;
+        Integer showing = widget == null ? -1 : widget.type;
+        int scrolled = old != null && showing.equals(bar.getTag()) ? old.getScrollY() : 0;
         bar.removeAllViews();
         int gap = Ui.dp(c, 3);
 
@@ -66,7 +65,11 @@ final class EditBar {
         name.setMaxLines(1);
         head.addView(name, new LinearLayout.LayoutParams(0, Ui.dp(c, 50), 1));
         name.setGravity(Gravity.CENTER_VERTICAL);
-        if (widget != null) head.addView(chip(c, "All", false, v -> actions.select(null)), wrap(c));
+        if (widget != null) {
+            TextView all = chip(c, "All", false, v -> actions.select(null));
+            all.setPadding(Ui.dp(c, 18), 0, Ui.dp(c, 18), 0);
+            head.addView(all, wrap(c));
+        }
         bar.addView(head, new LinearLayout.LayoutParams(-1, -2));
 
         LinearLayout content = new LinearLayout(c);
@@ -83,9 +86,9 @@ final class EditBar {
         ScrollView scroll = new ScrollView(c);
         scroll.setTag("scroll");
         scroll.addView(content);
-        bar.setTag(widget);
+        bar.setTag(showing);
         bar.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-        if (scrolled > 0) scroll.post(() -> scroll.setScrollY(scrolled));
+        if (scrolled > 0) Ui.scrollWhenLaidOut(scroll, scrolled);
 
         TextView undo = chip(c, "Undo", false, v -> actions.undo());
         enable(undo, canUndo);
@@ -230,7 +233,7 @@ final class EditBar {
         b.setTextSize(14);
         b.setMaxLines(1);
         b.setMinHeight(Ui.dp(c, 44));
-        b.setPadding(Ui.dp(c, 10), 0, Ui.dp(c, 10), 0);
+        b.setPadding(Ui.dp(c, 6), 0, Ui.dp(c, 6), 0);
         return b;
     }
 

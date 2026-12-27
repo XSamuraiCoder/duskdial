@@ -1,5 +1,9 @@
 package com.duskdial.app;
 
+import android.provider.Settings;
+import android.os.Looper;
+import android.os.Handler;
+import android.database.ContentObserver;
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
@@ -72,7 +76,7 @@ final class ClockView extends View {
         void onEdit();
         void onTap();
         void onChanged();
-        /** Someone tried to change something while the phone is locked. */
+        /** The clock was touched while the phone is locked: time to unlock it. */
         void onLocked();
     }
 
@@ -87,7 +91,7 @@ final class ClockView extends View {
 
     private float downX, downY, dragX;
     private List<Widget> widgets;
-    private Widget selected;
+    private Widget selected, previous; // previous: what was selected before this touch
     /** While editing, the view zooms so that the selected widget sits clear of the sidebar. */
     private float camX, camY, camScale = 1;
     private int insetRight, insetBottom; // what the sidebar covers
@@ -95,11 +99,15 @@ final class ClockView extends View {
     /** Earlier arrangements from this editing session, newest first; "" is the untouched default. */
     private final ArrayDeque<String> history = new ArrayDeque<>();
     private boolean dragging, pinched;
+    private boolean grabbed; // the touch landed on the selected widget, not beside it
+    private boolean lockedTouch; // began on the lock screen, where any touch means unlocking
+    private boolean hidden;  // nobody can see the window: stop ticking
     private float grabX, grabY;
 
     private int axis; // 0 undecided, 1 sideways, 2 vertical
     private VelocityTracker velocity;
-    private ValueAnimator slide;
+    private ValueAnimator slide, blend;
+    private float pull; // how far a vertical swipe has faded in the next theme (up, positive) or the last
     private int oldTheme = -1;
     private long fadeStart, infoAt;
     private int lastStep = -1;
@@ -107,7 +115,7 @@ final class ClockView extends View {
     private Power power;
     private File[] photos;
     private File shown;
-    private boolean eco, blank, extreme, clockOnly;
+    private boolean eco, blank, extreme, dream;
     private long savingSince, introStart;
     private int sentLevel = -1;
     private float sentBrightness;
@@ -119,13 +127,30 @@ final class ClockView extends View {
         }
     };
 
+    /** Power settings take effect at once, not at the next tick, which can be a minute away. */
+    private final SharedPreferences.OnSharedPreferenceChangeListener settings = (p, key) -> {
+        if ("extreme".equals(key) || "eco".equals(key) || "blankMin".equals(key)
+                || "keepBrightness".equals(key) || "autoBright".equals(key)) {
+            restart();
+        }
+    };
+
+    /** Android's Extreme Charging is watched rather than polled, so it costs nothing while idle. */
+    private final ContentObserver charging = new ContentObserver(new Handler(Looper.getMainLooper())) {
+        @Override public void onChange(boolean self) {
+            restart();
+        }
+    };
+
     private final Runnable longPress = () -> {
         if (axis == 0 && velocity != null) {
             velocity.recycle();
             velocity = null; // swallow the rest of this touch
             performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
-            if (!locked()) edit(true);
-            else if (listener != null) listener.onLocked();
+            if (locked()) return; // locked during this very touch
+            edit(true);
+            pickUp(downX, downY); // the same touch can go on to drag what it held
+            if (listener != null) listener.onEdit();
         }
     };
 
@@ -143,7 +168,8 @@ final class ClockView extends View {
             updateScreen();
             invalidate();
             // A black screen never changes: stop waking up until a touch or unplugging.
-            if (!blank) postDelayed(this, nextDraw());
+            removeCallbacks(this);
+            if (!blank && !hidden) postDelayed(this, nextDraw());
         }
     };
 
@@ -153,7 +179,7 @@ final class ClockView extends View {
         this.face = face;
         this.interactive = interactive;
         widgets = Widget.load(prefs);
-        light = new LightWatcher(c, this::restart);
+        light = new LightWatcher(c, this::restart, this::updateScreen);
         pinch = interactive ? new ScaleGestureDetector(c, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
             @Override public boolean onScale(ScaleGestureDetector detector) {
                 if (selected == null) return false;
@@ -162,6 +188,8 @@ final class ClockView extends View {
                 return true;
             }
         }) : null;
+        // Otherwise a double tap and drag resizes and moves the widget at the same time.
+        if (pinch != null) pinch.setQuickScaleEnabled(false);
         reloadPhoto();
     }
 
@@ -170,9 +198,9 @@ final class ClockView extends View {
         power = p;
     }
 
-    /** The screensaver shows only the clock, or only the art for a clockless one. */
-    void showClockOnly() {
-        clockOnly = true;
+    /** Android's own screensaver: pictures and other art stay behind the widgets even while charging. */
+    void asScreensaver() {
+        dream = true;
     }
 
     private Intent battery() {
@@ -211,7 +239,8 @@ final class ClockView extends View {
 
     /** The sensor only runs on a clock that owns the screen and is set to use it. */
     private void watchLight() {
-        if (power != null && !extreme && Prefs.dimMode(prefs) == Prefs.DIM_SENSOR) {
+        if (power != null && !hidden && !extreme 
+                && (Prefs.autoBright(prefs) || Prefs.dimMode(prefs) == Prefs.DIM_SENSOR)) {
             light.start(prefs.getInt("darkLux", 10));
         } else {
             light.stop();
@@ -227,8 +256,10 @@ final class ClockView extends View {
 
     private void updateScreen() {
         if (power == null) return;
-        // Unless asked otherwise, leave the phone's own brightness alone (a black screen aside).
-        float brightness = blank ? 0 : extreme ? 0.01f : prefs.getBoolean("keepBrightness", true) ? -1
+        // With the room, or else the phone's own unless asked otherwise (a black screen aside).
+        float brightness = blank ? 0 : state.editing ? -1 : extreme ? 0.01f
+                : Prefs.autoBright(prefs) && light.available() ? light.brightness()
+                : prefs.getBoolean("keepBrightness", true) ? -1
                 : eco ? 0.01f : dimmed() ? prefs.getInt("dimPercent", 5) / 100f : -1;
         if (level() == sentLevel && brightness == sentBrightness) return;
         sentLevel = level();
@@ -247,7 +278,7 @@ final class ClockView extends View {
         if (!eco) return 1000 - ms % 1000;
         long wait = 60_000 - ms % 60_000;
         if (Pomodoro.running(prefs)) {
-            if (!extreme && !clockOnly && has(Widget.FOCUS)) return 1000 - ms % 1000;
+            if (!extreme && has(Widget.FOCUS)) return 1000 - ms % 1000;
             wait = Math.min(wait, Pomodoro.left(prefs) + 50);
         }
         // Wake when the screen is due to go black, not at the minute after.
@@ -263,10 +294,26 @@ final class ClockView extends View {
     /** Waking a screen that was switched off must show the clock, not the black it went out on. */
     @Override protected void onWindowVisibilityChanged(int visibility) {
         super.onWindowVisibilityChanged(visibility);
-        if (visibility == VISIBLE && blank) {
+        hidden = visibility != VISIBLE;
+        if (hidden) {
+            removeCallbacks(tick);
+            removeCallbacks(frame);
+            light.stop();
+        } else {
             savingSince = SystemClock.uptimeMillis();
             restart();
         }
+    }
+
+    /** Someone is using the clock, so count the time to a black screen from now. */
+    void used() {
+        if (!blank) savingSince = SystemClock.uptimeMillis();
+    }
+
+    /** The focus timer was changed by hand: that is not a finished phase, so no chime. */
+    void timerChanged() {
+        wasRunning = false;
+        restart();
     }
 
     private void restart() {
@@ -315,6 +362,8 @@ final class ClockView extends View {
     void edit(boolean on) {
         if (on && locked()) return;
         state.editing = on;
+        savingSince = SystemClock.uptimeMillis(); // time spent arranging is not idle time
+        dragging = pinched = grabbed = false;
         selected = null;
         holding = false;
         history.clear();
@@ -467,14 +516,26 @@ final class ClockView extends View {
             IntentFilter changes = new IntentFilter(Intent.ACTION_BATTERY_CHANGED);
             changes.addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED);
             getContext().registerReceiver(plug, changes);
+            prefs.registerOnSharedPreferenceChangeListener(settings);
+            try {
+                getContext().getContentResolver().registerContentObserver(
+                        Settings.Global.getUriFor(Prefs.EXTREME_CHARGING), false, charging);
+            } catch (SecurityException e) {
+                // The next tick still reads it.
+            }
         }
         tick.run();
     }
 
     @Override protected void onDetachedFromWindow() {
         attached = false;
-        if (power != null) getContext().unregisterReceiver(plug);
+        if (power != null) {
+            getContext().unregisterReceiver(plug);
+            prefs.unregisterOnSharedPreferenceChangeListener(settings);
+            getContext().getContentResolver().unregisterContentObserver(charging);
+        }
         removeCallbacks(tick);
+        removeCallbacks(frame);
         light.stop();
         super.onDetachedFromWindow();
     }
@@ -493,14 +554,13 @@ final class ClockView extends View {
         // "night" is the red palette; dimming can also keep the theme's own colours.
         state.night = dimmed() && prefs.getInt("dimColor", 0) == 0;
         state.widgets = widgets;
-        if ((clockOnly || extreme) && !state.editing && has(Widget.CLOCK)) { // just the time
+        if (extreme && !state.editing && has(Widget.CLOCK)) { // just the time
             state.widgets = new ArrayList<>();
             for (Widget w : widgets) if (w.type == Widget.CLOCK) state.widgets.add(w);
         }
         // At night and in extreme charging every screensaver is the plain dim clock.
-        state.art = clockOnly && !extreme && !state.night && Scenes.clockless(state.scene)
+        state.art = dream && !extreme && !state.night && Scenes.clockless(state.scene)
                 && (state.scene != Scenes.PHOTOS || photos.length > 0);
-        if (state.art) state.widgets = new ArrayList<>();
         state.selected = selected;
         state.h24 = Prefs.h24(c, prefs);
         state.seconds = prefs.getBoolean("seconds", false);
@@ -508,7 +568,6 @@ final class ClockView extends View {
         state.eventName = prefs.getString("eventName", null);
         state.eventDays = prefs.getLong("eventDay", 0) - LocalDate.now().toEpochDay();
         state.eco = eco;
-        state.extreme = extreme;
         state.animate = !eco;
         if (eco) state.seconds = false;
         state.millis = SystemClock.uptimeMillis();
@@ -532,6 +591,9 @@ final class ClockView extends View {
                     / Math.max(1, battery.getIntExtra(BatteryManager.EXTRA_SCALE, 100));
             state.charging = plugged(battery);
         }
+        // Outlined digits belong to Android's Extreme Charging, not to the setting of ours.
+        state.extreme = power != null && plugged(battery)
+                && Boolean.TRUE.equals(Prefs.systemExtreme(c));
         measure(c, battery);
         state.freeBytes = c.getFilesDir().getUsableSpace();
         state.totalBytes = c.getFilesDir().getTotalSpace();
@@ -581,6 +643,16 @@ final class ClockView extends View {
             face.widgets(canvas, w, h, state);
             return;
         }
+        if (pull != 0) { // the theme being swiped to appears under the finger
+            int theme = state.theme;
+            face.draw(canvas, w, h, state);
+            state.theme = themeAfter(theme, pull);
+            canvas.saveLayerAlpha(0, 0, w, h, (int) (255 * Math.min(1, Math.abs(pull))));
+            face.draw(canvas, w, h, state);
+            canvas.restore();
+            state.theme = theme;
+            return;
+        }
         float fade = oldTheme < 0 || eco || state.editing ? 1 : (System.currentTimeMillis() - fadeStart) / 280f;
         if (fade < 1) {
             int theme = state.theme;
@@ -617,10 +689,14 @@ final class ClockView extends View {
         if (fade < 1 || rolling || state.intro < 1) {
             postInvalidateOnAnimation();
         } else if (state.motion && !state.night) {
-            long frame = Scenes.frameDelay(state.scene);
-            postInvalidateDelayed(frame > 0 ? frame : 50);
+            long delay = Scenes.frameDelay(state.scene);
+            // One pending frame at a time, or every extra redraw would start another chain of them.
+            removeCallbacks(frame);
+            postDelayed(frame, delay > 0 ? delay : 50);
         }
     }
+
+    private final Runnable frame = this::invalidate;
 
     private final Paint outline = new Paint();
     {
@@ -668,6 +744,16 @@ final class ClockView extends View {
     @Override public boolean onTouchEvent(MotionEvent e) {
         if (!interactive) return super.onTouchEvent(e);
         int slop = ViewConfiguration.get(getContext()).getScaledTouchSlop();
+        if (e.getActionMasked() == MotionEvent.ACTION_DOWN) lockedTouch = locked();
+        if (lockedTouch) {
+            if (e.getActionMasked() == MotionEvent.ACTION_DOWN && blank) {
+                savingSince = SystemClock.uptimeMillis(); // back from black, should unlocking fail
+                restart();
+            }
+            // On letting go, so that pulling down Android's own bars, which cancels, does not count.
+            if (e.getActionMasked() == MotionEvent.ACTION_UP && listener != null) listener.onLocked();
+            return true;
+        }
         if (state.editing) return editTouch(e, slop);
         float dx = e.getX() - downX, dy = e.getY() - downY;
         switch (e.getActionMasked()) {
@@ -678,7 +764,8 @@ final class ClockView extends View {
                     replay();
                     return true;
                 }
-                if (slide != null) slide.end();
+                if (blend != null) blend.end();
+                if (slide != null) slide.end(); // null once finished: ending twice would swipe again
                 downX = e.getX();
                 downY = e.getY();
                 axis = 0;
@@ -692,15 +779,20 @@ final class ClockView extends View {
                 if (axis == 0 && Math.max(Math.abs(dx), Math.abs(dy)) > slop) {
                     axis = Math.abs(dx) > Math.abs(dy) ? 1 : 2;
                     removeCallbacks(longPress);
-                    if (locked()) { // swipes change the screensaver and theme
+                    // From the very top or bottom it is a swipe for Android's own bars. And the red
+                    // night looks the same in every theme, so a change there would go unseen.
+                    float edge = Ui.dp(getContext(), 32);
+                    if (axis == 2 && (state.night || downY < edge || downY > getHeight() - edge)) {
                         velocity.recycle();
                         velocity = null;
-                        if (listener != null) listener.onLocked();
                         return true;
                     }
                 }
                 if (axis == 1) {
                     dragX = dx;
+                    invalidate();
+                } else if (axis == 2) {
+                    pull = pulled(dy, slop);
                     invalidate();
                 }
                 return true;
@@ -717,11 +809,11 @@ final class ClockView extends View {
                     boolean turn = !cancelled && (Math.abs(dx) > getWidth() * 0.3f
                             || Math.abs(vx) > 900 && vx * dx > 0);
                     settle(turn ? Math.signum(dx) * getWidth() : 0);
-                } else if (axis == 2 && !cancelled
-                        && (Math.abs(dy) > getHeight() * 0.12f || Math.abs(vy) > 900)) {
-                    int n = Face.THEMES.length;
-                    changeTheme((prefs.getInt("theme", Face.PAPER) + (dy < 0 ? 1 : n - 1)) % n);
-                    changed();
+                } else if (axis == 2) {
+                    pull = pulled(dy, slop);
+                    // Past halfway, or a clear flick the same way; sliding back cancels.
+                    boolean flick = Math.abs(vy) > Ui.dp(getContext(), 600) && vy * dy > 0;
+                    blendTo(!cancelled && (Math.abs(pull) > 0.5f || flick) ? Math.signum(pull) : 0);
                 } else if (axis == 0 && !cancelled) {
                     tap(e.getX(), e.getY());
                 }
@@ -731,13 +823,36 @@ final class ClockView extends View {
     }
 
     private Widget at(float x, float y) {
-        float pad = Ui.dp(getContext(), 14);
+        // A direct hit wins over a near miss, even on a widget further back.
+        Widget hit = at(x, y, 0);
+        return hit != null ? hit : at(x, y, Ui.dp(getContext(), 14) / camScale);
+    }
+
+    private Widget at(float x, float y, float pad) {
         for (int i = widgets.size() - 1; i >= 0; i--) { // topmost first
             RectF b = widgets.get(i).bounds;
             if (!b.isEmpty() && x > b.left - pad && x < b.right + pad && y > b.top - pad
                     && y < b.bottom + pad) return widgets.get(i);
         }
         return null;
+    }
+
+    /** Starts a touch while editing, on whatever is at this point of the arrangement. */
+    private void pickUp(float x, float y) {
+        boolean wide = getWidth() > getHeight();
+        downX = x;
+        downY = y;
+        dragging = pinched = false;
+        holding = true;
+        previous = selected;
+        Widget hit = at(x, y);
+        grabbed = hit != null;
+        // Beside every widget: it may be the first finger of a pinch, so deselect only on letting go.
+        if (!grabbed) return;
+        selected = hit;
+        grabX = (wide ? hit.x : hit.px) * getWidth() - x;
+        grabY = (wide ? hit.y : hit.py) * getHeight() - y;
+        invalidate();
     }
 
     /** In edit mode a touch picks up a widget, which snaps into line; two fingers resize it. */
@@ -749,25 +864,24 @@ final class ClockView extends View {
         boolean wide = w > h;
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN: {
-                downX = x;
-                downY = y;
-                dragging = pinched = false;
-                holding = true;
-                selected = at(x, y);
-                if (selected != null) {
-                    grabX = (wide ? selected.x : selected.px) * w - x;
-                    grabY = (wide ? selected.y : selected.py) * h - y;
-                }
-                invalidate();
-                if (listener != null) listener.onEdit();
+                pickUp(x, y);
+                if (selected != previous && listener != null) listener.onEdit();
                 return true;
             }
             case MotionEvent.ACTION_POINTER_DOWN:
+                if (!dragging && !pinched) {
+                    // What is between the fingers is meant, not what the first one happened to hit.
+                    Widget was = selected, between = at(
+                            ((e.getX(0) + e.getX(1)) / 2 - camX) / camScale,
+                            ((e.getY(0) + e.getY(1)) / 2 - camY) / camScale);
+                    selected = between != null ? between : previous != null ? previous : selected;
+                    if (selected != was && listener != null) listener.onEdit();
+                }
                 pinched = true; // no dragging for the rest of this touch
                 state.guideX = state.guideY = -1;
                 return true;
             case MotionEvent.ACTION_MOVE: {
-                if (selected == null || pinched) return true;
+                if (selected == null || pinched || !grabbed) return true;
                 if (!dragging && Math.hypot(x - downX, y - downY) * camScale < slop) return true;
                 dragging = true;
                 float nx = snap(x + grabX, w, true), ny = snap(y + grabY, h, false);
@@ -787,7 +901,13 @@ final class ClockView extends View {
             case MotionEvent.ACTION_CANCEL:
                 holding = false;
                 state.guideX = state.guideY = -1;
-                if (dragging || pinched) widgetsChanged();
+                if (dragging || pinched) {
+                    widgetsChanged();
+                } else if (!grabbed && selected != null && e.getActionMasked() == MotionEvent.ACTION_UP
+                        && Math.hypot(x - downX, y - downY) * camScale < slop) {
+                    select(null);
+                }
+                dragging = pinched = grabbed = false;
                 invalidate();
                 return true;
             default:
@@ -811,14 +931,48 @@ final class ClockView extends View {
 
     private void tap(float x, float y) {
         Widget hit = at(x, y);
-        if (hit != null && hit.type == Widget.FOCUS) { // the timer starts and pauses where it is
+        if (hit != null && hit.type == Widget.FOCUS && state.widgets.contains(hit)) { // the timer starts and pauses where it is
             Pomodoro.toggle(prefs);
-            wasRunning = false; // a manual change is not a finished phase
             performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
-            restart();
+            timerChanged();
         } else if (listener != null) {
             listener.onTap();
         }
+    }
+
+    private float pulled(float dy, int slop) {
+        float far = Math.max(0, Math.abs(dy) - slop) / Ui.dp(getContext(), 140);
+        return -Math.signum(dy) * Math.min(1, far);
+    }
+
+    private static int themeAfter(int theme, float direction) {
+        int n = Face.THEMES.length;
+        return (theme % n + (direction > 0 ? 1 : n - 1)) % n;
+    }
+
+    /** Finishes a vertical swipe: on to the new theme at 1 or -1, or back at 0. */
+    private void blendTo(final float target) {
+        blend = ValueAnimator.ofFloat(pull, target);
+        blend.setDuration(180);
+        blend.setInterpolator(new DecelerateInterpolator());
+        blend.addUpdateListener(a -> {
+            pull = (float) a.getAnimatedValue();
+            invalidate();
+        });
+        blend.addListener(new AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(Animator a) {
+                blend = null;
+                pull = 0;
+                if (target != 0) {
+                    oldTheme = -1; // it has already faded in
+                    prefs.edit().putInt("theme",
+                            themeAfter(prefs.getInt("theme", Face.PAPER), target)).apply();
+                    changed();
+                }
+                invalidate();
+            }
+        });
+        blend.start();
     }
 
     private void settle(final float target) {
@@ -831,6 +985,7 @@ final class ClockView extends View {
         });
         slide.addListener(new AnimatorListenerAdapter() {
             @Override public void onAnimationEnd(Animator a) {
+                slide = null;
                 dragX = 0;
                 if (target != 0) {
                     int n = Scenes.NAMES.length;

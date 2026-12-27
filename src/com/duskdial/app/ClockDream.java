@@ -8,9 +8,10 @@ public class ClockDream extends DreamService {
         setInteractive(false);
         setFullscreen(true);
         ClockView clock = new ClockView(this, Prefs.get(this), ClockView.newFace(this), false);
-        clock.showClockOnly();
+        clock.asScreensaver();
         clock.setPower((level, brightness) -> {
-            setScreenBright(brightness < 0);
+            // Android caps a screensaver that is not "bright" at a dim level.
+            setScreenBright(brightness < 0 || brightness > 0.05f);
             ClockView.apply(getWindow(), getWindowManager().getDefaultDisplay(), level, brightness);
         });
         clock.setAlpha(0);

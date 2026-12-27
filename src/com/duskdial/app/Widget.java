@@ -128,13 +128,13 @@ final class Widget {
                 break;
             case 3: // Bedside
                 l.add(at(CLOCK, BUBBLE, .72f, .5f, .37f, .5f, .4f));
-                l.add(at(ALARM, BLOCK, .9f, .35f, .83f, .3f, .82f));
-                l.add(at(MOON, RING, 1.1f, .65f, .83f, .7f, .82f));
+                l.add(at(ALARM, BLOCK, .9f, .35f, .8f, .3f, .82f));
+                l.add(at(MOON, RING, 1.1f, .65f, .8f, .7f, .82f));
                 break;
             case 4: // Travel
                 l.add(at(CLOCK, FLIP, .7f, .5f, .38f, .5f, .35f));
-                l.add(at(CITY, BLOCK, 1.15f, .32f, .8f, .28f, .78f));
-                Widget tokyo = at(CITY, BLOCK, 1.15f, .68f, .8f, .72f, .78f);
+                l.add(at(CITY, BLOCK, 1, .32f, .8f, .28f, .78f));
+                Widget tokyo = at(CITY, BLOCK, 1, .68f, .8f, .72f, .78f);
                 tokyo.text = "Asia/Tokyo";
                 l.add(tokyo);
                 break;

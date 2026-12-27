@@ -1,6 +1,7 @@
 package com.duskdial.app;
 
 import android.app.Activity;
+import android.app.KeyguardManager;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -10,6 +11,7 @@ import android.util.DisplayMetrics;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -21,8 +23,11 @@ public class ClockActivity extends Activity implements ClockView.Listener {
     private ClockView clock;
     private LinearLayout sheet;
     private Ui.Row scenes, themes;
-    private TextView hint, lockedNote;
+    private TextView hint;
+    private boolean unlocking;
     private LinearLayout tools;
+    private TextView editButton;
+    private String saved; // the arrangement as this window left it
     private FrameLayout root;
     private final Runnable hideSheet = () -> show(false);
 
@@ -73,10 +78,11 @@ public class ClockActivity extends Activity implements ClockView.Listener {
         sheet.addView(scenes, new LinearLayout.LayoutParams(-2, -2));
         sheet.addView(themes, new LinearLayout.LayoutParams(-2, -2));
         LinearLayout bottomRow = new LinearLayout(this);
-        bottomRow.addView(Ui.button(this, "Edit widgets", true, v -> {
+        editButton = Ui.button(this, "Edit widgets", true, v -> {
             show(false);
             clock.edit(true);
-        }), new LinearLayout.LayoutParams(0, -2, 1.4f));
+        });
+        bottomRow.addView(editButton, new LinearLayout.LayoutParams(0, -2, 1.4f));
         LinearLayout.LayoutParams done = new LinearLayout.LayoutParams(0, -2, 1);
         done.leftMargin = pad;
         bottomRow.addView(Ui.button(this, "Done", false, v -> finish()), done);
@@ -118,13 +124,22 @@ public class ClockActivity extends Activity implements ClockView.Listener {
         clock.addOnLayoutChangeListener((v, l, t, r, b, oldL, oldT, oldR, oldB) -> {
             if (r - l != oldR - oldL || b - t != oldB - oldT) v.post(this::onEdit);
         });
+        // Turning the phone right round moves the camera hole without changing the size.
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            v.post(this::onEdit);
+            return v.onApplyWindowInsets(insets);
+        });
         if (getIntent().getBooleanExtra("edit", false)) clock.edit(true);
     }
 
     @Override protected void onResume() {
         super.onResume();
         // Another window may have rearranged things; don't later save an old layout over it.
-        if (!clock.editing()) clock.reloadWidgets();
+        if (!clock.editing() || !prefs.getString("layout", "").equals(saved)) {
+            clock.reloadWidgets();
+            onEdit();
+        }
+        clock.reloadPhoto(); // new ones may have been chosen
         // Coming back after the screen locked: put the menu and editor away.
         if (clock.locked()) {
             if (clock.editing()) clock.edit(false);
@@ -135,6 +150,12 @@ public class ClockActivity extends Activity implements ClockView.Listener {
     @Override protected void onPause() {
         super.onPause();
         if (clock.editing()) clock.widgetsChanged(); // don't lose an arrangement
+        saved = prefs.getString("layout", "");
+    }
+
+    @Override public void onUserInteraction() {
+        super.onUserInteraction();
+        if (clock != null) clock.used();
     }
 
     @Override public void onBackPressed() {
@@ -148,12 +169,14 @@ public class ClockActivity extends Activity implements ClockView.Listener {
     /** The editing bar, rebuilt for whatever is selected. It keeps out of that widget's way. */
     @Override public void onEdit() {
         if (tools == null) return;
-        dropHint();
         if (!clock.editing()) {
             tools.removeAllViews();
             tools.setVisibility(View.GONE);
             return;
         }
+        dropHint();
+        show(false); // holding the clock can start editing with the menu still up
+        Ui.accentFrom(prefs.getInt("theme", Face.PAPER));
         final Widget widget = clock.selected();
         // A sidebar down the right when the screen is wide, along the bottom when it is tall.
         DisplayMetrics screen = getResources().getDisplayMetrics();
@@ -161,7 +184,13 @@ public class ClockActivity extends Activity implements ClockView.Listener {
         int down = root.getHeight() > 0 ? root.getHeight() : screen.heightPixels;
         boolean wide = across > down;
         FrameLayout.LayoutParams place = (FrameLayout.LayoutParams) tools.getLayoutParams();
-        place.width = wide ? Math.min(Ui.dp(this, 290), across / 2) : -1;
+        // Sideways, the camera hole may be on the sidebar's side: keep the buttons clear of it.
+        WindowInsets insets = root.getRootWindowInsets();
+        int hole = !wide || insets == null || insets.getDisplayCutout() == null ? 0
+                : insets.getDisplayCutout().getSafeInsetRight();
+        int pad = Ui.dp(this, 10);
+        tools.setPadding(pad, pad, pad + hole, pad);
+        place.width = wide ? Math.min(Ui.dp(this, 290) + hole, across / 2) : -1;
         place.height = wide ? -1 : down / 2;
         place.gravity = wide ? Gravity.RIGHT : Gravity.BOTTOM;
         tools.setLayoutParams(place);
@@ -247,6 +276,7 @@ public class ClockActivity extends Activity implements ClockView.Listener {
                 }
                 break;
             case "Choose photos":
+                SettingsScreen.tab = SettingsScreen.PHOTOS_TAB;
                 startActivity(new Intent(this, SettingsActivity.class));
                 break;
             case "Focus length":
@@ -260,11 +290,11 @@ public class ClockActivity extends Activity implements ClockView.Listener {
                 break;
             case "Skip":
                 Pomodoro.skip(prefs);
-                clock.refresh();
+                clock.timerChanged();
                 break;
             default:
                 Pomodoro.reset(prefs);
-                clock.refresh();
+                clock.timerChanged();
         }
     }
 
@@ -318,6 +348,8 @@ public class ClockActivity extends Activity implements ClockView.Listener {
 
     private void sync() {
         int theme = prefs.getInt("theme", Face.PAPER) % Face.THEMES.length;
+        Ui.accentFrom(theme);
+        Ui.press(editButton, Ui.ACCENT, Ui.dp(this, 26));
         scenes.select(ClockView.scene(prefs));
         ((Ui.Thumb) scenes.items.getChildAt(Scenes.PHOTOS)).setPhoto(Prefs.thumbnail(this));
         themes.select(theme);
@@ -348,31 +380,28 @@ public class ClockActivity extends Activity implements ClockView.Listener {
         sheet.postDelayed(hideSheet, 6000);
     }
 
+    /** Touched on the lock screen: ask to unlock, and close like Android's own screensaver does. */
     @Override public void onLocked() {
-        dropHint();
-        if (lockedNote != null) return; // already saying so
-        int pad = Ui.dp(this, 10);
-        TextView note = Ui.text(this, "Unlock your phone to customize", 14, Ui.TEXT);
-        note.setPadding(pad * 2, pad, pad * 2, pad);
-        note.setBackground(Ui.box(0xE6202028, Ui.dp(this, 24)));
-        FrameLayout.LayoutParams low = new FrameLayout.LayoutParams(-2, -2,
-                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        low.setMargins(pad, pad, pad, pad * 6);
-        lockedNote = note;
-        root.addView(note, low);
-        note.postDelayed(() -> {
-            root.removeView(note);
-            lockedNote = null;
-        }, 2500);
+        if (unlocking) return;
+        unlocking = true;
+        getSystemService(KeyguardManager.class).requestDismissKeyguard(this,
+                new KeyguardManager.KeyguardDismissCallback() {
+                    @Override public void onDismissSucceeded() {
+                        finish();
+                    }
+
+                    @Override public void onDismissCancelled() {
+                        finish(); // back to the lock screen
+                    }
+
+                    @Override public void onDismissError() {
+                        finish();
+                    }
+                });
     }
 
     @Override public void onTap() {
         dropHint();
-        if (clock.locked()) {
-            show(false);
-            onLocked();
-            return;
-        }
         show(sheet.getVisibility() != View.VISIBLE);
     }
 

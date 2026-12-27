@@ -43,10 +43,11 @@ final class SettingsScreen {
 
     final View root;
     final ClockView preview;
+    final ScrollView scroll;
     private final Context c;
     private final LinearLayout list;
     private final Actions actions;
-    private LinearLayout floating, overlayRow, installRow;
+    private LinearLayout floating, overlayRow, installRow, outlineRow, keepRow;
     private ImageView picture;
     private LinearLayout dimColor, dimLevel, darkLux, nightFrom, nightTo;
     private TextView lux;
@@ -57,6 +58,7 @@ final class SettingsScreen {
     private static final String[] TABS = {"Look", "Widgets", "Power", "More"};
     private final LinearLayout[] pages = new LinearLayout[TABS.length];
     private final TextView[] tabs = new TextView[TABS.length];
+    static final int PHOTOS_TAB = 3;
     static int tab; // stays put when the screen is rebuilt
 
     SettingsScreen(Context context, SharedPreferences preferences, Face face, Actions actions) {
@@ -131,7 +133,7 @@ final class SettingsScreen {
 
         section("Display");
         card();
-        toggle("24-hour time", null, "h24", Prefs.h24(c, prefs));
+        toggle("24-hour time", null, "h24", Prefs.h24(c, prefs), this::showHours);
         toggle("Seconds", null, "seconds", false);
         toggle("Motion", "Moving screensavers and shading; uses more battery", "motion", true);
 
@@ -149,15 +151,18 @@ final class SettingsScreen {
         column = pages[2];
         section("Power and charging");
         card();
-        toggle("Extreme charging", "Dim outlined time at minimum brightness, black after a minute",
+        toggle("Bare clock while charging", "Dim time only at minimum brightness, black after a minute",
                 "extreme", false);
         toggle("Power saver while charging", "Black background, no motion", "eco", true);
+        outlineRow = row("Outlined digits", "", null);
         slider("Black screen after", "blankMin", 5, new int[] {0, 1, 2, 5, 10, 15, 30, 60},
                 n -> n == 0 ? "Never" : n + " min while saving power");
 
-        section("Dimming");
+        section("Brightness and dimming");
         card();
-        toggle("Keep phone brightness", "Never change it; dimming only changes colors",
+        toggle("Match the light in the room", "Brighter by day, faint in the dark",
+                "autoBright", true, this::showDimRows);
+        keepRow = toggle("Keep phone brightness", "Never change it; dimming only changes colors",
                 "keepBrightness", true, this::showDimRows);
         option("Dim the clock", "dimMode", Prefs.dimMode(prefs),
                 new String[] {"Never", "On a schedule", "When the room is dark"}, this::showDimRows);
@@ -167,8 +172,8 @@ final class SettingsScreen {
         darkLux = slider("Counts as dark below", "darkLux", 10,
                 new int[] {2, 5, 10, 20, 30, 50, 80}, this::darkWords);
         lux = (TextView) darkLux.getChildAt(1);
-        nightFrom = slider("Night starts", "nightFrom", 22, Ui.range(0, 23), n -> n + ":00");
-        nightTo = slider("Night ends", "nightTo", 7, Ui.range(0, 23), n -> n + ":00");
+        nightFrom = slider("Night starts", "nightFrom", 22, Ui.range(0, 23), this::hour);
+        nightTo = slider("Night ends", "nightTo", 7, Ui.range(0, 23), this::hour);
         showDimRows();
 
         column = pages[3];
@@ -188,7 +193,7 @@ final class SettingsScreen {
 
         section("On top");
         card();
-        toggle("Show over lock screen", "Wake the phone to see the running clock", "overLock", true);
+        toggle("Show over lock screen", "Wake the phone to see the running clock; touch it to unlock", "overLock", true);
         floating = value("Floating clock", () -> actions.floating()
                 ? "On \u00B7 drag to move, tap to open, hold to close"
                 : "A small clock over other apps", done -> actions.toggleFloating());
@@ -205,7 +210,7 @@ final class SettingsScreen {
         if (actions.updatable()) {
             row("Check for updates", "Version " + actions.version(), v -> actions.checkUpdate());
         } else {
-            row("Version", actions.version(), v -> { });
+            row("Version", actions.version(), null);
         }
 
         // Main actions stay pinned to the bottom, whatever the scroll position.
@@ -217,7 +222,7 @@ final class SettingsScreen {
         second.leftMargin = dp(10);
         bar.addView(Ui.button(c, "Set as screensaver", true, v -> actions.setScreensaver()), second);
 
-        ScrollView scroll = new ScrollView(c);
+        scroll = new ScrollView(c);
         scroll.addView(list);
         LinearLayout page = new LinearLayout(c);
         page.setOrientation(LinearLayout.VERTICAL);
@@ -268,6 +273,7 @@ final class SettingsScreen {
         scenes.select(ClockView.scene(prefs));
         showFloating();
         showPermissions();
+        showOutline();
         syncTheme();
         preview.reloadPhoto();
         Bitmap first = Prefs.thumbnail(c);
@@ -330,6 +336,7 @@ final class SettingsScreen {
         row.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
         Ui.press(row, Ui.CARD, 0);
         row.setOnClickListener(click);
+        if (click == null) row.setClickable(false); // only says something: no ripple
         card.addView(row);
         return row;
     }
@@ -360,6 +367,14 @@ final class SettingsScreen {
                 ? "On \u00B7 drag to move, tap to open, hold to close" : "A small clock over other apps");
     }
 
+    /** Says what Android reports, since the outline depends on it. */
+    private void showOutline() {
+        Boolean on = Prefs.systemExtreme(c);
+        ((TextView) ((LinearLayout) outlineRow.getChildAt(0)).getChildAt(1)).setText(on == null
+                ? "This phone does not tell apps about Extreme Charging"
+                : "With Android's Extreme Charging  \u00B7  now " + (on ? "on" : "off"));
+    }
+
     private void showPermissions() {
         permission(overlayRow, false, "Needed for the floating clock");
         if (installRow != null) permission(installRow, true, "Needed to update from inside the app");
@@ -375,12 +390,25 @@ final class SettingsScreen {
     /** Only the settings that matter for the chosen kind of dimming are shown. */
     private void showDimRows() {
         int mode = Prefs.dimMode(prefs);
+        // Without a light sensor the older settings are what counts.
+        boolean auto = Prefs.autoBright(prefs) && !(roomLux < 0);
+        keepRow.setVisibility(auto ? View.GONE : View.VISIBLE);
         dimColor.setVisibility(mode == Prefs.DIM_OFF ? View.GONE : View.VISIBLE);
-        dimLevel.setVisibility(mode == Prefs.DIM_OFF || prefs.getBoolean("keepBrightness", true)
+        dimLevel.setVisibility(auto || mode == Prefs.DIM_OFF || prefs.getBoolean("keepBrightness", true)
                 ? View.GONE : View.VISIBLE);
         darkLux.setVisibility(mode == Prefs.DIM_SENSOR ? View.VISIBLE : View.GONE);
         nightFrom.setVisibility(mode == Prefs.DIM_SCHEDULE ? View.VISIBLE : View.GONE);
         nightTo.setVisibility(mode == Prefs.DIM_SCHEDULE ? View.VISIBLE : View.GONE);
+    }
+
+    /** An hour of the day, written the way the clock writes it. */
+    private String hour(int n) {
+        return Prefs.h24(c, prefs) ? n + ":00" : (n % 12 == 0 ? 12 : n % 12) + (n < 12 ? " AM" : " PM");
+    }
+
+    private void showHours() {
+        ((TextView) nightFrom.getChildAt(1)).setText(hour(prefs.getInt("nightFrom", 22)));
+        ((TextView) nightTo.getChildAt(1)).setText(hour(prefs.getInt("nightTo", 7)));
     }
 
     private float roomLux = Float.NaN;
@@ -395,7 +423,9 @@ final class SettingsScreen {
 
     /** A live light reading. Negative: no sensor. */
     void showLight(float reading) {
+        boolean news = Float.isNaN(roomLux);
         roomLux = reading;
+        if (news) showDimRows();
         lux.setText(darkWords(prefs.getInt("darkLux", 10)));
     }
 
@@ -421,7 +451,8 @@ final class SettingsScreen {
         toggle(title, subtitle, key, fallback, null);
     }
 
-    private void toggle(String title, String subtitle, String key, boolean fallback, Runnable then) {
+    private LinearLayout toggle(String title, String subtitle, String key, boolean fallback,
+            Runnable then) {
         Toggle s = new Toggle(c, key.equals("h24") ? fallback : prefs.getBoolean(key, fallback));
         s.setContentDescription(title);
         s.onChange = on -> {
@@ -431,6 +462,10 @@ final class SettingsScreen {
             if (then != null) then.run();
         };
         s.setOnClickListener(v -> s.toggle());
-        row(title, subtitle, v -> s.toggle()).addView(s);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2);
+        p.leftMargin = dp(12);
+        LinearLayout row = row(title, subtitle, v -> s.toggle());
+        row.addView(s, p);
+        return row;
     }
 }

@@ -28,6 +28,25 @@ public class FloatingClock extends Service {
     private WindowManager windows;
     private TextClock view;
     private WindowManager.LayoutParams place;
+    private final SharedPreferences.OnSharedPreferenceChangeListener settings = (p, key) -> {
+        if ("h24".equals(key)) format();
+    };
+
+    /** Follows the phone's 12 or 24-hour setting until one is chosen in the app. */
+    private void format() {
+        SharedPreferences prefs = Prefs.get(this);
+        boolean chosen = prefs.contains("h24"), h24 = prefs.getBoolean("h24", true);
+        view.setFormat12Hour(chosen && h24 ? "HH:mm" : "h:mm");
+        view.setFormat24Hour(chosen && !h24 ? "h:mm" : "HH:mm");
+    }
+
+    /** Without this a drag past the edge has to be undone before the clock moves again. */
+    private void keepOnScreen() {
+        android.util.DisplayMetrics screen = getResources().getDisplayMetrics();
+        int w = Math.max(view.getWidth(), Ui.dp(this, 80)), h = Math.max(view.getHeight(), Ui.dp(this, 40));
+        place.x = Math.max(0, Math.min(place.x, screen.widthPixels - w));
+        place.y = Math.max(0, Math.min(place.y, screen.heightPixels - h));
+    }
 
     @Override public IBinder onBind(Intent intent) {
         return null;
@@ -57,9 +76,8 @@ public class FloatingClock extends Service {
         final SharedPreferences prefs = Prefs.get(this);
         windows = getSystemService(WindowManager.class);
         view = new TextClock(this);
-        String format = Prefs.h24(this, prefs) ? "HH:mm" : "h:mm";
-        view.setFormat12Hour(format);
-        view.setFormat24Hour(format);
+        format();
+        prefs.registerOnSharedPreferenceChangeListener(settings);
         view.setTextSize(20);
         view.setTextColor(Ui.TEXT);
         view.setPadding(Ui.dp(this, 16), Ui.dp(this, 8), Ui.dp(this, 16), Ui.dp(this, 8));
@@ -71,6 +89,7 @@ public class FloatingClock extends Service {
         place.gravity = Gravity.TOP | Gravity.LEFT;
         place.x = prefs.getInt("floatX", Ui.dp(this, 16));
         place.y = prefs.getInt("floatY", Ui.dp(this, 40));
+        keepOnScreen();
 
         final int slop = ViewConfiguration.get(this).getScaledTouchSlop();
         final Runnable close = () -> {
@@ -102,6 +121,7 @@ public class FloatingClock extends Service {
                         v.removeCallbacks(hold);
                         place.x = startX + (int) dx;
                         place.y = startY + (int) dy;
+                        keepOnScreen();
                         windows.updateViewLayout(v, place);
                         return true;
                     default:
@@ -111,7 +131,8 @@ public class FloatingClock extends Service {
                             prefs.edit().putInt("floatX", place.x).putInt("floatY", place.y).apply();
                         } else if (e.getActionMasked() == MotionEvent.ACTION_UP) {
                             startActivity(new Intent(FloatingClock.this, ClockActivity.class)
-                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                                            | Intent.FLAG_ACTIVITY_SINGLE_TOP));
                         }
                         return true;
                 }
@@ -125,15 +146,13 @@ public class FloatingClock extends Service {
     @Override public void onConfigurationChanged(Configuration config) {
         super.onConfigurationChanged(config);
         if (view == null) return;
-        int w = getResources().getDisplayMetrics().widthPixels;
-        int h = getResources().getDisplayMetrics().heightPixels;
-        place.x = Math.max(0, Math.min(place.x, w - view.getWidth()));
-        place.y = Math.max(0, Math.min(place.y, h - view.getHeight()));
+        keepOnScreen();
         windows.updateViewLayout(view, place);
     }
 
     @Override public void onDestroy() {
         if (view != null && view.isAttachedToWindow()) windows.removeView(view);
+        Prefs.get(this).unregisterOnSharedPreferenceChangeListener(settings);
         view = null;
         running = false;
         super.onDestroy();

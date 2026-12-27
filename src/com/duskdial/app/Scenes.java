@@ -18,7 +18,7 @@ final class Scenes {
     static final String[] NAMES = {"Plain", "City", "Rain", "Waves", "Colors", "Photos", "Aquarium"};
     static final int PLAIN = 0, CITY = 1, RAIN = 2, WAVES = 3, COLORS = 4, PHOTOS = 5, AQUARIUM = 6;
 
-    /** Art that the Android screensaver shows on its own, with no clock over it. */
+    /** Art worth seeing by itself: thumbnails leave the clock off, and charging does not black it out. */
     static boolean clockless(int kind) {
         return kind == COLORS || kind == PHOTOS || kind == AQUARIUM;
     }

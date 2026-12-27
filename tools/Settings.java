@@ -105,6 +105,28 @@ final class Settings {
         panel(Sheet.listSheet(themed, "Dim the clock", names, 1, i -> { }), dir + "/sheet-list.png");
         panel(Sheet.dateSheet(themed, java.time.LocalDate.of(2026, 12, 31), d -> { }),
                 dir + "/sheet-date.png");
+        // The editing sidebar: beside the clock for one kind of widget, then below it for another.
+        int[] kinds = {Widget.CLOCK, Widget.DATE, -1};
+        for (int i = 0; i < kinds.length; i++) {
+            boolean side = i != 1;
+            java.util.List<Widget> all = Widget.layout(0);
+            Widget chosen = kinds[i] < 0 ? null : Widget.fresh(kinds[i]);
+            android.widget.LinearLayout bar = new android.widget.LinearLayout(themed);
+            bar.setOrientation(android.widget.LinearLayout.VERTICAL);
+            bar.setBackgroundColor(0xFF141419);
+            int pad = Ui.dp(themed, 10);
+            bar.setPadding(pad, pad, pad, pad);
+            EditBar.fill(bar, all, chosen, Face.THEMES[1], true, false, side, null);
+            int across = side ? Ui.dp(themed, 290) : 1080, down = 1080;
+            bar.measure(View.MeasureSpec.makeMeasureSpec(across, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(down, View.MeasureSpec.EXACTLY));
+            bar.layout(0, 0, across, down);
+            Bitmap shot = Bitmap.createBitmap(across, down, Bitmap.Config.ARGB_8888);
+            bar.draw(new Canvas(shot));
+            try (FileOutputStream out = new FileOutputStream(dir + "/edit" + i + ".png")) {
+                shot.compress(Bitmap.CompressFormat.PNG, 100, out);
+            }
+        }
         for (int tab = 0; tab < 4; tab++) {
             screen.show(tab);
             screen.root.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),

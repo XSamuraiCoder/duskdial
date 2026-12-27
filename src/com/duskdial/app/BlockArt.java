@@ -60,7 +60,9 @@ final class BlockArt {
                 solid();
                 round(-.4f, .75f - 1.35f * done, .4f, .75f, .09f);
                 if (flag) {
-                    paint.setColor(0xFFFFFFFF);
+                    // Stands out from the charge behind it, and stays dim in the red night.
+                    paint.setColor(done < .5f ? color
+                            : android.graphics.Color.luminance(color) < .045f ? 0xFFFFFFFF : 0xFF101014);
                     shape(.1f, -.45f, -.25f, .12f, -.02f, .12f, -.1f, .55f, .27f, -.04f, .02f, -.04f);
                 }
                 break;

@@ -62,6 +62,17 @@ final class Ui {
         return t;
     }
 
+    /** Restores a scroll position before the first frame, so a rebuilt list does not jump. */
+    static void scrollWhenLaidOut(View scroll, int y) {
+        scroll.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override public void onLayoutChange(View v, int l, int t, int r, int b, int oldL, int oldT,
+                    int oldR, int oldB) {
+                v.removeOnLayoutChangeListener(this);
+                v.scrollTo(0, y);
+            }
+        });
+    }
+
     /** Shrink slightly while pressed. */
     static void springy(View v) {
         v.setOnTouchListener((view, e) -> {
@@ -143,7 +154,7 @@ final class Ui {
             this.face = face;
             this.scene = scene;
             state.motion = true;
-            state.millis = 5000;
+            state.millis = 4000; // the colon at its brightest
             // A small time on the ones that show a clock.
             if (!Scenes.clockless(scene)) {
                 state.widgets = Widget.layout(1);

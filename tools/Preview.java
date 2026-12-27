@@ -136,7 +136,7 @@ public class Preview {
             } else if (style < Widget.CLOCK_STYLES.length) {
                 s.widgets = Widget.layout(1);
                 s.widgets.get(0).style = style;
-                s.seconds = style == Widget.ANALOG;
+                s.seconds = style == Widget.ANALOG || style == Widget.FLIP;
             } else {
                 s.widgets = Widget.layout(0);
                 s.eco = style == Widget.CLOCK_STYLES.length;

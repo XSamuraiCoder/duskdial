@@ -71,11 +71,15 @@ final class Sheet {
         ScrollView scroll = new ScrollView(c) {
             @Override protected void onMeasure(int w, int h) {
                 int most = (int) (getResources().getDisplayMetrics().heightPixels * 0.55f);
+                // Less when the keyboard or a low screen leaves less, so the buttons stay in view.
+                if (MeasureSpec.getMode(h) != MeasureSpec.UNSPECIFIED) {
+                    most = Math.min(most, MeasureSpec.getSize(h));
+                }
                 super.onMeasure(w, MeasureSpec.makeMeasureSpec(most, MeasureSpec.AT_MOST));
             }
         };
         scroll.addView(content);
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2, 0);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2, 1);
         p.topMargin = dp(12);
         panel.addView(scroll, p);
         return this;

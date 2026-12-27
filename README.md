@@ -11,11 +11,11 @@ A desk and night clock and screensaver for Android, where everything on screen i
   Drag to move, pinch to resize; a sidebar zooms in on each one and holds its own settings.
 - **Clock styles:** Bubble, Tall, Flip, Pixel, Thin and Analog.
 - **Layouts:** Classic, Minimal, Desk, Bedside and Travel.
-- **Screensavers:** Plain, City, Rain and Waves show a clock; Colors, Photos and Aquarium are
-  art on their own.
+- **Screensavers:** Plain, City, Rain, Waves, Colors, Photos and Aquarium, all behind your widgets,
+  in the app and as the phone's own screensaver.
 - **Night and power:** red night colors by schedule or light sensor, a low-power look while charging
-  or in Battery Saver, and it keeps your phone's brightness unless you say otherwise.
-- **Extreme charging:** optional; only a dim clock, then the screen off, while plugged in.
+  or in Battery Saver, and brightness that follows the light in the room.
+- **Bare clock while charging:** optional; only a dim clock, then the screen off, while plugged in.
 - **On top:** shows over the lock screen, plus an optional floating clock.
 
 ## Install

@@ -164,8 +164,13 @@ public class SettingsActivity extends Activity
     }
 
     @Override public void restyle() {
+        int scrolled = screen.scroll.getScrollY();
         screen = new SettingsScreen(this, Prefs.get(this), ClockView.newFace(this), this);
+        Ui.scrollWhenLaidOut(screen.scroll, scrolled);
         setContentView(screen.root);
+        if (getSystemService(SensorManager.class).getDefaultSensor(Sensor.TYPE_LIGHT) == null) {
+            screen.showLight(-1);
+        }
     }
 
     @Override public void setScreensaver() {
@@ -197,15 +202,17 @@ public class SettingsActivity extends Activity
         }
         // Decode to temporary files first so a failure leaves the old pictures in place.
         List<File> saved = new ArrayList<>();
+        boolean failed = false;
         for (Uri uri : chosen) {
             File temp = new File(getCacheDir(), "new" + saved.size());
             try {
                 save(uri, temp);
                 saved.add(temp);
             } catch (IOException e) {
-                Sheet.tell(this, "Photos", "Could not load one of those pictures.");
+                failed = true;
             }
         }
+        if (failed) Sheet.tell(this, "Photos", "Some of those pictures could not be loaded.");
         if (saved.isEmpty()) return;
         for (File old : Prefs.photos(this)) old.delete();
         for (int i = 0; i < saved.size(); i++) {

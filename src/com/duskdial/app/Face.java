@@ -53,9 +53,9 @@ final class Face {
         int scene, theme, battery = -1;
         boolean h24 = true, seconds, charging;
         boolean night;              // red palette
-        boolean art;                // a screensaver shown on its own, without widgets
+        boolean art;                // keep the screensaver's picture even when saving power
         boolean eco;                // black background, to save power
-        boolean extreme;            // extreme charging: outline digits too
+        boolean extreme;            // Android's Extreme Charging: outline digits
         boolean motion;             // moving scenes, shading and a breathing colon
         boolean animate;            // roll digits when the minute changes
         float intro = 1;            // 0..1 while things make their entrance
@@ -207,9 +207,12 @@ final class Face {
             case Widget.TALL:
                 if (wide) {
                     column(c, time, old, cx - boxW * 0.45f, cy - boxH / 2, boxW * 0.9f, boxH, 0);
+                    boxW *= 0.9f;
                 } else {
                     column(c, hh, oldH, cx - boxW * 0.42f, cy - boxH * 0.56f, boxW * 0.84f, boxH * 0.52f, 0);
                     column(c, mm, oldM, cx - boxW * 0.42f, cy + boxH * 0.04f, boxW * 0.84f, boxH * 0.52f, 2);
+                    boxW *= 0.84f;
+                    boxH *= 1.12f;
                 }
                 break;
             case Widget.FLIP: {
@@ -230,23 +233,27 @@ final class Face {
                     float size = Math.min(boxW / units(time), boxH / 5);
                     boxW = size * units(time);
                     boxH = size * 5;
-                    blocks(c, time, cx, cy, size);
+                    blocks(c, time, cx, cy, size, 0);
                 } else {
                     float size = Math.min(boxW / 7, boxH / 11);
                     boxW = size * 7;
                     boxH = size * 11;
-                    blocks(c, hh, cx, cy - size * 3, size);
-                    blocks(c, mm, cx, cy + size * 3, size);
+                    blocks(c, hh, cx, cy - size * 3, size, 0);
+                    blocks(c, mm, cx, cy + size * 3, size, 2);
                 }
                 break;
             case Widget.THIN:
                 if (wide) {
                     boxH = Math.min(boxH, boxW * 0.4f);
                     label(c, time, cx, cy, boxH, ink[0], thin, boxW);
+                    boxW = paint.measureText(time);
+                    boxH = paint.getTextSize() * 0.8f;
                 } else {
                     boxH = Math.min(boxH, boxW * 1.1f);
                     label(c, hh, cx, cy - boxH * 0.24f, boxH * 0.52f, ink[0], thin, boxW);
                     label(c, mm, cx, cy + boxH * 0.24f, boxH * 0.52f, ink[2], thin, boxW);
+                    boxW = paint.measureText(mm);
+                    boxH = boxH * 0.48f + paint.getTextSize() * 0.8f;
                 }
                 break;
             case Widget.ANALOG: {
@@ -257,13 +264,25 @@ final class Face {
             }
             default: // Bubble
                 if (wide) {
-                    row(c, time, old, cx, cy, boxW, boxH, 0);
+                    boxH = row(c, time, old, cx, cy, boxW, boxH, 0);
+                    boxW = rowWidth;
                 } else {
                     row(c, hh, oldH, cx - boxW * 0.04f, cy - boxH * 0.27f, boxW * 0.92f, boxH * 0.48f, 0);
-                    row(c, mm, oldM, cx + boxW * 0.04f, cy + boxH * 0.27f, boxW * 0.92f, boxH * 0.48f, 2);
+                    float rowHeight = row(c, mm, oldM, cx + boxW * 0.04f, cy + boxH * 0.27f, boxW * 0.92f, boxH * 0.48f, 2);
+                    boxH = boxH * 0.54f + rowHeight;
+                    boxW = rowWidth + boxW * 0.08f;
                 }
         }
+        // What was really drawn, so that touches and the editing frame match what is seen.
         widget.bounds.set(cx - boxW / 2, cy - boxH / 2, cx + boxW / 2, cy + boxH / 2);
+        // Stacked digits and flip cards have no room for seconds in line: small, underneath.
+        int style = widget.style % Widget.CLOCK_STYLES.length;
+        if (s.seconds && style != Widget.ANALOG && (!wide || style == Widget.FLIP)) {
+            float size = u * 0.08f * widget.scale;
+            label(c, two(s.now.get(Calendar.SECOND)), cx, widget.bounds.bottom + size * 0.75f, size,
+                    ink[3], round, boxW);
+            widget.bounds.bottom += size * 1.3f;
+        }
     }
 
     private static final String[] BLOCKS = {"111101101101111", "010110010010111", "111001111100111",
@@ -277,11 +296,10 @@ final class Face {
     }
 
     /** Blocky digits, each block `size` across, centred on (cx, cy). */
-    private void blocks(Canvas c, String text, float cx, float cy, float size) {
+    private void blocks(Canvas c, String text, float cx, float cy, float size, int digit) {
         float x = cx - units(text) * size / 2, y = cy - size * 2.5f, gap = size * 0.08f;
         paint.setStyle(outline ? Paint.Style.STROKE : Paint.Style.FILL);
         paint.setStrokeWidth(size * 0.08f);
-        int digit = 0;
         for (char ch : text.toCharArray()) {
             paint.setColor(ink[digit % 4]);
             if (ch == ':') {
@@ -302,20 +320,23 @@ final class Face {
         paint.setStyle(Paint.Style.FILL);
     }
 
-    private void row(Canvas c, String text, String old, float cx, float cy, float maxW, float maxH, int colorStart) {
+    private float rowWidth; // of the last row drawn
+
+    /** One line of tilted digits, as large as fits. Returns how tall it came out. */
+    private float row(Canvas c, String text, String old, float cx, float cy, float maxW, float maxH, int colorStart) {
         paint.setTypeface(round);
         paint.setTextSize(100);
         paint.setTextAlign(Paint.Align.CENTER);
         paint.getTextBounds("0", 0, 1, bounds);
         float digit = paint.measureText("0"), colon = paint.measureText(":"), total = 0;
-        for (char ch : text.toCharArray()) total += ch == ':' ? colon * 0.9f : digit * 0.94f;
+        for (char ch : text.toCharArray()) total += ch == ':' ? colon * 1.05f : digit * 0.98f;
         float scale = Math.min(maxW / total, maxH / bounds.height());
         float x = cx - total * scale / 2;
         float base = cy + bounds.height() * scale / 2;
         int color = colorStart;
         for (int i = 0; i < text.length(); i++) {
             char ch = text.charAt(i);
-            float advance = (ch == ':' ? colon * 0.9f : digit * 0.94f) * scale;
+            float advance = (ch == ':' ? colon * 1.05f : digit * 0.98f) * scale;
             float tilt = ch == ':' ? 0 : (i % 2 == 0 ? -4 : 4);
             paint.setTextSize(100 * scale);
             paint.setColor(ink[Math.min(color, 3)]);
@@ -329,6 +350,8 @@ final class Face {
             x += advance;
             if (ch != ':') color++;
         }
+        rowWidth = total * scale;
+        return bounds.height() * scale * 1.06f; // the tilt adds a little
     }
 
     private void column(Canvas c, String text, String old, float left, float top, float width, float height,
@@ -451,7 +474,7 @@ final class Face {
             case Widget.FULL:
                 if (s.fullIn < 0) {
                     value = s.charging && s.battery >= 100 ? "Full" : "\u2013";
-                    caption = s.charging ? "full in" : "not charging";
+                    caption = !s.charging ? "not charging" : s.battery >= 100 ? "battery" : "full in";
                 } else {
                     long minutes = (s.fullIn + 59_999) / 60_000;
                     value = minutes >= 60 ? minutes / 60 + "h " + two((int) (minutes % 60)) + "m" : minutes + "m";
@@ -509,7 +532,7 @@ final class Face {
                 break;
             case Widget.BATTERY:
                 int level = Math.max(0, s.battery);
-                value = level + "%";
+                value = s.battery < 0 ? "\u2013" : level + "%";
                 caption = s.charging ? "charging" : "battery";
                 done = level / 100f;
                 if (s.charging) icon = BOLT;
@@ -545,13 +568,14 @@ final class Face {
                 long left = (s.focusLeft + 999) / 1000;
                 value = left / 60 + ":" + two((int) (left % 60));
                 caption = (s.focusRunning ? "" : "start ") + (s.focusStep % 2 == 0 ? "focus" : "break");
-                done = s.focusLeft / (float) Math.max(1, s.focusLength);
+                done = Math.min(1, s.focusLeft / (float) Math.max(1, s.focusLength));
                 break;
             default:
                 value = widget.text;
                 caption = "";
         }
 
+        float picture = done; // the sun stays where it is, whichever way the widget counts
         // This widget's own settings, the label last.
         String[][] options = Widget.options(widget.type);
         boolean other = options.length > 0 && widget.option(0) == 1;
@@ -633,9 +657,12 @@ final class Face {
                 boolean flag = widget.type == Widget.ALARM ? s.alarm != null
                         : widget.type == Widget.MOON ? waxing : s.charging;
                 BlockArt.draw(c, paint, widget.type, cx, cy - half * 0.38f, half * 0.42f, color,
-                        done * clamp(intro * 1.3f), flag, now);
+                        widget.type == Widget.DAY || widget.type == Widget.CITY ? picture
+                                : done * clamp(intro * 1.3f), flag, now);
                 boolean one = caption.isEmpty();
-                label(c, value, cx, cy + half * (one ? 0.5f : 0.35f), half * (one ? 0.3f : 0.42f),
+                // Notes run long, so their words are smaller.
+                label(c, value, cx, cy + half * (one ? 0.5f : 0.35f),
+                        half * (widget.type == Widget.NOTE ? 0.3f : 0.42f),
                         color, round, half * 1.75f);
                 if (!one) label(c, caption, cx, cy + half * 0.73f, half * 0.17f, color, medium,
                         half * 1.7f);
@@ -646,13 +673,22 @@ final class Face {
                 paint.setTypeface(round);
                 paint.setTextSize(size);
                 float half = Math.max(size, Math.min(paint.measureText(value), w * 0.9f) / 2);
-                box.set(cx - half, cy - size * 0.7f, cx + half, cy + size * 0.95f);
+                if (!caption.isEmpty()) {
+                    paint.setTypeface(medium);
+                    paint.setTextSize(size * 0.32f);
+                    half = Math.max(half, Math.min(paint.measureText(caption), w * 0.5f) / 2);
+                }
+                box.set(cx - half, cy - size * 0.7f, cx + half,
+                        cy + size * (caption.isEmpty() ? 0.5f : 0.95f));
                 label(c, value, cx, cy - size * 0.1f, size, color, round, w * 0.9f);
                 label(c, caption, cx, cy + size * 0.65f, size * 0.32f, color, medium, w * 0.5f);
                 break;
             }
             default: {
-                String text = caption.isEmpty() ? value
+                // "No alarm set" says it all; a dash after it would not add anything.
+                boolean nothing = widget.type == Widget.SLEEP && s.alarmIn < 0
+                        || widget.type == Widget.FULL && !s.charging;
+                String text = caption.isEmpty() ? value : nothing ? caption
                         : widget.type == Widget.COUNTDOWN ? value + " \u00B7 " + caption
                         : widget.type == Widget.CITY || widget.type == Widget.DATE
                         || widget.type == Widget.MOON || widget.type == Widget.FOCUS

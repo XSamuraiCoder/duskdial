@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.provider.Settings;
 import android.text.format.DateFormat;
 
 import java.io.File;
@@ -18,6 +19,21 @@ final class Prefs {
     /** The 12/24-hour choice, following the phone until the user picks one here. */
     static boolean h24(Context c, SharedPreferences p) {
         return p.contains("h24") ? p.getBoolean("h24", true) : DateFormat.is24HourFormat(c);
+    }
+
+    /**
+     * The Pixel's own Extreme Charging flag. It is not a public setting, so it may be missing on
+     * other phones, or closed to apps.
+     */
+    static final String EXTREME_CHARGING = "bodega_enabled";
+
+    /** Whether Android says Extreme Charging is on, or null if it will not say. */
+    static Boolean systemExtreme(Context c) {
+        try {
+            return Settings.Global.getInt(c.getContentResolver(), EXTREME_CHARGING, 0) == 1;
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
     /** The chosen pictures, in order. */
@@ -43,6 +59,11 @@ final class Prefs {
     static int dimMode(SharedPreferences p) {
         if (p.contains("dimMode")) return p.getInt("dimMode", DIM_SCHEDULE);
         return p.getBoolean("night", true) ? DIM_SCHEDULE : DIM_OFF;
+    }
+
+    /** Whether the clock sets its brightness from the light in the room. */
+    static boolean autoBright(SharedPreferences p) {
+        return p.getBoolean("autoBright", true);
     }
 
     static boolean isNight(SharedPreferences p) {
