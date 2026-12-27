@@ -81,7 +81,7 @@ public class FloatingClock extends Service {
         view.setTextSize(20);
         view.setTextColor(Ui.TEXT);
         view.setPadding(Ui.dp(this, 16), Ui.dp(this, 8), Ui.dp(this, 16), Ui.dp(this, 8));
-        view.setBackground(Ui.box(0xD9141419, Ui.dp(this, 24)));
+        view.setBackground(Ui.box(0xD9131315, Ui.dp(this, 24)));
 
         place = new WindowManager.LayoutParams(-2, -2,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,

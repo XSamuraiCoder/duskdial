@@ -41,7 +41,7 @@ final class Sheet {
         int pad = dp(20);
         panel.setPadding(pad, dp(10), pad, dp(16));
         GradientDrawable shape = new GradientDrawable();
-        shape.setColor(0xFF1B1B23);
+        shape.setColor(0xFF1A1A1C);
         float r = dp(28);
         shape.setCornerRadii(new float[] {r, r, r, r, 0, 0, 0, 0});
         panel.setBackground(shape);
@@ -191,7 +191,7 @@ final class Sheet {
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setMinHeight(sheet.dp(52));
             row.setPadding(sheet.dp(18), 0, sheet.dp(18), 0);
-            Ui.press(row, on ? (Ui.ACCENT & 0x00FFFFFF) | 0x33000000 : 0xFF24242E, sheet.dp(16));
+            Ui.press(row, on ? (Ui.ACCENT & 0x00FFFFFF) | 0x33000000 : 0xFF252528, sheet.dp(16));
             row.setSelected(on);
             row.setOnClickListener(v -> {
                 sheet.close();
@@ -222,7 +222,7 @@ final class Sheet {
         input.setHintTextColor(Ui.DIM);
         input.setHighlightColor((Ui.ACCENT & 0x00FFFFFF) | 0x55000000);
         input.setTextSize(17);
-        input.setBackground(Ui.box(0xFF24242E, Ui.dp(c, 16)));
+        input.setBackground(Ui.box(0xFF252528, Ui.dp(c, 16)));
         input.setPadding(Ui.dp(c, 18), Ui.dp(c, 14), Ui.dp(c, 18), Ui.dp(c, 14));
         return input;
     }
@@ -273,7 +273,7 @@ final class Sheet {
                 LocalDate date = real ? first.withDayOfMonth(day) : null;
                 boolean on = real && date.equals(chosen[0]);
                 TextView cell = Ui.text(c, row < 0 ? week[column] : real ? String.valueOf(day) : "",
-                        row < 0 ? 12 : 15, on ? 0xFF17112B : row < 0 ? Ui.DIM : Ui.TEXT);
+                        row < 0 ? 12 : 15, on ? 0xFF121214 : row < 0 ? Ui.DIM : Ui.TEXT);
                 cell.setGravity(Gravity.CENTER);
                 if (real) {
                     Ui.press(cell, on ? Ui.ACCENT : 0x00000000, sheet.dp(20));

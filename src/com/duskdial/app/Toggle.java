@@ -63,9 +63,9 @@ final class Toggle extends View implements Checkable {
 
     @Override protected void onDraw(Canvas c) {
         float w = getWidth(), h = getHeight();
-        paint.setColor(blend(0xFF34333F, Ui.ACCENT, at));
+        paint.setColor(blend(0xFF36363A, Ui.ACCENT, at));
         c.drawRoundRect(0, 0, w, h, h / 2, h / 2, paint);
-        paint.setColor(blend(0xFFB4B2BF, 0xFF17112B, at));
+        paint.setColor(blend(0xFFB4B4BA, 0xFF121214, at));
         c.drawCircle(h / 2 + (w - h) * at, h / 2, h * (0.27f + 0.09f * at), paint);
     }
 }

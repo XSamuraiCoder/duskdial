@@ -5,6 +5,7 @@ import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.Outline;
 import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -72,10 +73,10 @@ final class SettingsScreen {
         column.setPadding(dp(20), dp(20), dp(20), dp(24));
         list = column;
 
-        TextView title = Ui.text(c, "Duskdial", 34, Ui.TEXT);
-        title.setTypeface(Typeface.create("sans-serif-black", Typeface.NORMAL));
+        TextView title = Ui.text(c, "OpenStandby", 42, Ui.TEXT);
+        title.setTypeface(Ui.brand);
         column.addView(title);
-        column.addView(Ui.text(c, "Your desk and night clock", 14, Ui.ACCENT));
+        column.addView(Ui.text(c, "Standby, but open source.", 14, Ui.ACCENT));
 
         // Live preview; tapping it starts the clock.
         preview = new ClockView(c, prefs, face, false);
@@ -92,6 +93,10 @@ final class SettingsScreen {
             }
         });
         frame.setClipToOutline(true);
+        // Black on black needs an edge to look like something to tap.
+        GradientDrawable edge = Ui.box(0, dp(22));
+        edge.setStroke(dp(1), 0x33FFFFFF);
+        frame.setForeground(edge);
         frame.setContentDescription("Preview. Tap to start the clock.");
         frame.setOnClickListener(v -> actions.open());
         add(column, frame, 16);
@@ -251,7 +256,7 @@ final class SettingsScreen {
         for (int i = 0; i < TABS.length; i++) {
             boolean on = i == index;
             pages[i].setVisibility(on ? View.VISIBLE : View.GONE);
-            tabs[i].setTextColor(on ? 0xFF121018 : Ui.DIM);
+            tabs[i].setTextColor(on ? 0xFF121214 : Ui.DIM);
             tabs[i].setBackground(on ? Ui.box(Ui.ACCENT, dp(22)) : null);
             tabs[i].setSelected(on);
         }

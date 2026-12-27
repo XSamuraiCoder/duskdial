@@ -106,7 +106,7 @@ final class Updater {
 
     private static HttpURLConnection open(String address) throws IOException {
         HttpURLConnection http = (HttpURLConnection) new URL(address).openConnection();
-        http.setRequestProperty("User-Agent", "Duskdial");
+        http.setRequestProperty("User-Agent", "OpenStandby");
         http.setConnectTimeout(10_000);
         http.setReadTimeout(20_000);
         return http;
@@ -134,7 +134,7 @@ final class Updater {
                         download(activity, release);
                     } else {
                         Sheet.ask(activity, "One permission first",
-                                "To update itself, Duskdial needs \u201CInstall unknown apps\u201D. "
+                                "To update itself, OpenStandby needs \u201CInstall unknown apps\u201D. "
                                         + "Turn it on, then come back.", "Open settings", () -> {
                                     waiting = release;
                                     activity.startActivity(new Intent(
@@ -177,7 +177,7 @@ final class Updater {
                     if (!release.matches(file)) {
                         problem = "The download was incomplete or damaged. Try again.";
                     } else if (!trusted(activity, file)) {
-                        problem = "This file is not a newer Duskdial signed with the same key, "
+                        problem = "This file is not a newer OpenStandby signed with the same key, "
                                 + "so it was not installed.";
                     } else if (screen != null) { // maybe a new screen, after rotating
                         install(activity.getApplicationContext(), file);

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="com.duskdial.app" android:versionCode="38" android:versionName="1.4.0">
+    package="com.duskdial.app" android:versionCode="39" android:versionName="1.5.0">
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!-- For updates only; build.sh removes both for the store build. -->
@@ -8,7 +8,7 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
-    <application android:label="Duskdial" android:icon="@drawable/icon"
+    <application android:label="OpenStandby" android:icon="@drawable/icon"
         android:allowBackup="true" android:enableOnBackInvokedCallback="false">
         <activity android:name=".SettingsActivity" android:exported="true"
             android:theme="@android:style/Theme.Material.NoActionBar">
@@ -27,7 +27,7 @@
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Floating clock that the user turns on" />
         </service>
-        <service android:name=".ClockDream" android:exported="true" android:label="Duskdial"
+        <service android:name=".ClockDream" android:exported="true" android:label="OpenStandby"
             android:icon="@drawable/icon" android:permission="android.permission.BIND_DREAM_SERVICE">
             <intent-filter>
                 <action android:name="android.service.dreams.DreamService" />

@@ -153,7 +153,7 @@ final class EditBar {
             boolean on = i == widget.color % Widget.COLORS.length;
             int fill = i == 0 ? theme.accent : theme.digits[(i - 1) % 4];
             TextView dot = Ui.text(c, i == 0 ? "Auto" : "", 11,
-                    Color.luminance(fill) > 0.3f ? 0xFF17112B : Color.WHITE);
+                    Color.luminance(fill) > 0.3f ? 0xFF121214 : Color.WHITE);
             dot.setGravity(Gravity.CENTER);
             GradientDrawable circle = new GradientDrawable();
             circle.setShape(GradientDrawable.OVAL);

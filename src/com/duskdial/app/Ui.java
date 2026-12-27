@@ -25,7 +25,8 @@ import android.widget.TextView;
 
 /** Shared look and widgets for the settings screen and the on-clock control sheet. */
 final class Ui {
-    static final int BG = 0xFF0C0C10, CARD = 0xFF17171E, TEXT = 0xFFF4F2F7, DIM = 0xFF9A97A6;
+    static final int BG = 0xFF000000, CARD = 0xFF151517, TEXT = 0xFFF5F5F7, DIM = 0xFF9A9AA0;
+    static Typeface brand; // the font of the app's name
     static int ACCENT = 0xFFB9A4FF;
 
     /** Controls take their highlight from the theme, lightened if it is too dark to see. */
@@ -88,12 +89,12 @@ final class Ui {
     }
 
     static TextView button(Context c, String s, boolean primary, View.OnClickListener click) {
-        TextView b = text(c, s, 16, primary ? 0xFF17112B : TEXT);
+        TextView b = text(c, s, 16, primary ? 0xFF121214 : TEXT);
         b.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         b.setGravity(Gravity.CENTER);
         b.setMinHeight(dp(c, 52));
         b.setPadding(dp(c, 16), 0, dp(c, 16), 0);
-        press(b, primary ? ACCENT : 0xFF2A2934, dp(c, 26));
+        press(b, primary ? ACCENT : 0xFF2A2A2E, dp(c, 26));
         b.setClickable(true);
         b.setFocusable(true);
         b.setOnClickListener(click);

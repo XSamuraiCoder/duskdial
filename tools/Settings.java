@@ -80,6 +80,7 @@ final class Settings {
         values.put("h24", true); // the phone's setting is not readable from this process
         SharedPreferences prefs = memory(values);
 
+        Ui.brand = Preview.load("assets/round.ttf", "'wght' 500, 'wdth' 100");
         SettingsScreen screen = new SettingsScreen(themed, prefs, face, new SettingsScreen.Actions() {
             @Override public void open() { }
             @Override public void setScreensaver() { }

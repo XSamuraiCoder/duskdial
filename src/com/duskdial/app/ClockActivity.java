@@ -74,7 +74,7 @@ public class ClockActivity extends Activity implements ClockView.Listener {
         sheet.setClickable(true);
         int pad = Ui.dp(this, 10);
         sheet.setPadding(pad, pad, pad, pad);
-        sheet.setBackground(Ui.box(0xF2141419, Ui.dp(this, 24)));
+        sheet.setBackground(Ui.box(0xF2131315, Ui.dp(this, 24)));
         sheet.addView(scenes, new LinearLayout.LayoutParams(-2, -2));
         sheet.addView(themes, new LinearLayout.LayoutParams(-2, -2));
         LinearLayout bottomRow = new LinearLayout(this);
@@ -104,7 +104,7 @@ public class ClockActivity extends Activity implements ClockView.Listener {
                     14, Ui.TEXT);
             hint.setGravity(Gravity.CENTER);
             hint.setPadding(pad * 2, pad, pad * 2, pad);
-            hint.setBackground(Ui.box(0xE6202028, Ui.dp(this, 24)));
+            hint.setBackground(Ui.box(0xE6202023, Ui.dp(this, 24)));
             FrameLayout.LayoutParams middle = new FrameLayout.LayoutParams(-2, -2,
                     Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
             middle.setMargins(pad, pad, pad, pad * 6);
@@ -115,7 +115,7 @@ public class ClockActivity extends Activity implements ClockView.Listener {
         tools.setOrientation(LinearLayout.VERTICAL);
         tools.setClickable(true);
         tools.setPadding(pad, pad, pad, pad);
-        tools.setBackgroundColor(0xF2141419);
+        tools.setBackgroundColor(0xF2131315);
         tools.setVisibility(View.GONE);
         FrameLayout.LayoutParams edge = new FrameLayout.LayoutParams(-2, -2);
         root.addView(tools, edge);

@@ -8,6 +8,7 @@ import android.content.ComponentName;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.ImageDecoder;
+import android.graphics.Typeface;
 import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
@@ -36,6 +37,9 @@ public class SettingsActivity extends Activity
                 PackageManager.COMPONENT_ENABLED_STATE_DEFAULT, PackageManager.DONT_KILL_APP);
         getWindow().setStatusBarColor(Ui.BG);
         getWindow().setNavigationBarColor(Ui.BG);
+        // The rounded font of the Bubble digits, a little lighter.
+        Ui.brand = new Typeface.Builder(getAssets(), "round.ttf")
+                .setFontVariationSettings("'wght' 500, 'wdth' 100").build();
         screen = new SettingsScreen(this, Prefs.get(this), ClockView.newFace(this), this);
         setContentView(screen.root);
         if (state == null) screen.enter();
@@ -47,8 +51,8 @@ public class SettingsActivity extends Activity
         if (Settings.canDrawOverlays(this) || Prefs.get(this).getBoolean("askedOverlay", false)) return false;
         Prefs.get(this).edit().putBoolean("askedOverlay", true).apply();
         Sheet.ask(this, "Show on top of other apps?",
-                "This lets Duskdial float a small clock over other apps. On the next screen, "
-                        + "allow Duskdial, then come back. You can turn the clock off at any time.",
+                "This lets OpenStandby float a small clock over other apps. On the next screen, "
+                        + "allow OpenStandby, then come back. You can turn the clock off at any time.",
                 "Allow", this::requestOverlay);
         return true;
     }
@@ -138,7 +142,7 @@ public class SettingsActivity extends Activity
         } else if (Settings.canDrawOverlays(this)) {
             startForegroundService(service);
         } else {
-            Sheet.ask(this, "Permission needed", "Allow Duskdial to display over other apps, "
+            Sheet.ask(this, "Permission needed", "Allow OpenStandby to display over other apps, "
                     + "then come back.", "Open settings", this::requestOverlay);
             return;
         }
@@ -175,7 +179,7 @@ public class SettingsActivity extends Activity
 
     @Override public void setScreensaver() {
         Sheet.ask(this, "Set as screensaver", "On the next screen, turn on Screen saver and pick "
-                + "Duskdial.", "Open settings", () -> {
+                + "OpenStandby.", "Open settings", () -> {
             try {
                 startActivity(new Intent(Settings.ACTION_DREAM_SETTINGS));
             } catch (Exception e) {

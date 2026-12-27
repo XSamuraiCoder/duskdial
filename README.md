@@ -1,4 +1,6 @@
-# Duskdial
+# OpenStandby
+
+Standby, but open source.
 
 A desk and night clock and screensaver for Android, where everything on screen is a widget.
 
@@ -39,5 +41,9 @@ as the `KEYSTORE_BASE64` and `KEYSTORE_PASS` repository secrets (key alias `dusk
 
 ## Notes
 
-The bundled font is Fredoka, under the SIL Open Font License (`assets/OFL.txt`).
 See [PRIVACY.md](PRIVACY.md) and [PLAY_STORE.md](PLAY_STORE.md).
+
+## License
+
+OpenStandby is free software under the [GNU GPL, version 3](LICENSE). The bundled Fredoka font has its
+own license, the [SIL Open Font License](assets/OFL.txt).

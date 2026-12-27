@@ -1,6 +1,6 @@
 # Privacy
 
-Duskdial collects no data, has no accounts, ads or analytics.
+OpenStandby collects no data, has no accounts, ads or analytics.
 
 - Photos you pick are copied into the app's own storage and stay on your phone.
 - The light sensor is read on the phone, only to set the clock's brightness and decide when to dim.
